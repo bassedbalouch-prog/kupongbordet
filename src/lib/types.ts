@@ -21,17 +21,39 @@ export type MatchOdds = {
   '2': number | null
 }
 
+export type MatchIntel = {
+  source: string
+  sourceNote: string
+  injuries: { team: string; name: string; detail: string }[]
+  formHome: string[]
+  formAway: string[]
+  h2h: {
+    ymd: string
+    home: string
+    away: string
+    score: string
+    result: Sign
+  }[]
+  formationHome: string | null
+  formationAway: string | null
+  fotmobMatchId: number | null
+}
+
 export type MatchRow = {
   nr: number
   home: string
   away: string
   league: string
   kickoff: string
+  /** ISO kickoff for intel lookup */
+  kickoffIso?: string
   odds: MatchOdds
+  /** Display only — never used for tip picks */
   folkPct: Record<Sign, number>
   result?: Sign
   score?: string
   status: 'open' | 'finished' | 'closed'
+  intel?: MatchIntel | null
 }
 
 export type Draw = {
@@ -55,6 +77,7 @@ export type TipDecision = {
   memoryInfluence: 'none' | 'confirmed' | 'broke_spike' | 'weak'
   steps: string[]
   h2h: H2HSummary | null
+  intelNotes: string[]
 }
 
 export type H2HSummary = {

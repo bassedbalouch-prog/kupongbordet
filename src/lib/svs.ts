@@ -116,6 +116,7 @@ export function mapSvsDraw(product: Product, draw: SvsDraw): Draw {
         away,
         league: e.match?.league?.name ?? 'Fotboll',
         kickoff: kickoffLabel(e.match?.matchStart),
+        kickoffIso: e.match?.matchStart,
         odds: {
           '1': parseSvNumber(e.odds?.one ?? null),
           X: parseSvNumber(e.odds?.x ?? null),

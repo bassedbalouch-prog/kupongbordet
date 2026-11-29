@@ -17,8 +17,8 @@ const KIND_LABEL: Record<TipDecision['kind'], string> = {
 
 const MEM_LABEL: Record<TipDecision['memoryInfluence'], string | null> = {
   none: null,
-  confirmed: 'Minne bekräftar',
-  broke_spike: 'Minne bröt spik',
+  confirmed: 'H2H bekräftar',
+  broke_spike: 'H2H bröt spik',
   weak: 'H2H i bakgrund',
 }
 
@@ -31,6 +31,8 @@ export function MatchCard({
   onToggleSign,
 }: Props) {
   const mem = MEM_LABEL[decision.memoryInfluence]
+  const intel = match.intel
+  const notes = decision.intelNotes ?? []
 
   return (
     <article className="match-card">
@@ -54,6 +56,9 @@ export function MatchCard({
             {KIND_LABEL[decision.kind]}
           </span>
           {mem && <span className="badge mem">{mem}</span>}
+          {intel?.injuries?.length ? (
+            <span className="badge intel">FotMob-underlag</span>
+          ) : null}
         </div>
       </header>
 
@@ -80,10 +85,20 @@ export function MatchCard({
         })}
       </div>
 
+      {(intel?.formHome?.length || intel?.formAway?.length) && (
+        <p className="intel-form">
+          Form (FotMob): {match.home}{' '}
+          <strong>{intel.formHome.join(' ') || '–'}</strong>
+          {' · '}
+          {match.away}{' '}
+          <strong>{intel.formAway.join(' ') || '–'}</strong>
+        </p>
+      )}
+
       <p className="match-summary">{decision.steps[decision.steps.length - 1]}</p>
 
       <button type="button" className="linkish" onClick={onToggle}>
-        {expanded ? 'Dölj förklaring' : 'Visa förklaring & H2H'}
+        {expanded ? 'Dölj förklaring' : 'Visa förklaring, H2H & underlag'}
       </button>
 
       {expanded && (
@@ -95,9 +110,31 @@ export function MatchCard({
             ))}
           </ol>
 
+          {notes.length > 0 && (
+            <div className="intel-block">
+              <h4>Lagunderlag · FotMob</h4>
+              <ul className="intel-list">
+                {notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+              {intel?.injuries?.length ? (
+                <ul className="injury-list">
+                  {intel.injuries.map((i) => (
+                    <li key={`${i.team}-${i.name}`}>
+                      <span>{i.name}</span>
+                      <span className="muted">{i.team}</span>
+                      <span>{i.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          )}
+
           {decision.h2h ? (
             <div className="h2h">
-              <h4>Matchminne · H2H</h4>
+              <h4>H2H · minne + FotMob</h4>
               <p>
                 {decision.h2h.meetings} möten · 1:{decision.h2h.counts['1']} X:
                 {decision.h2h.counts.X} 2:{decision.h2h.counts['2']}
@@ -120,7 +157,7 @@ export function MatchCard({
               </ul>
             </div>
           ) : (
-            <p className="muted">Inga sparade H2H för dessa lag ännu.</p>
+            <p className="muted">Inga H2H för dessa lag ännu.</p>
           )}
         </div>
       )}

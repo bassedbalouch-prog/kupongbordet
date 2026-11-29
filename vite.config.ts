@@ -60,6 +60,12 @@ export default defineConfig({
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/svs/, ''),
       },
+      '/api/fotmob': {
+        target: 'https://www.fotmob.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
+      },
     },
   },
   preview: {
@@ -71,6 +77,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/svs/, ''),
+      },
+      '/api/fotmob': {
+        target: 'https://www.fotmob.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
     },
   },

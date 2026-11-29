@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Static + Svenska Spel API proxy (CORS).
- * Serves dist/ and forwards /api/svs/* → api.spela.svenskaspel.se/*
+ * Static + API proxies (CORS):
+ *  /api/svs/*    → api.spela.svenskaspel.se/*
+ *  /api/fotmob/* → www.fotmob.com/*
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -11,7 +12,6 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.join(__dirname, 'dist')
 const PORT = Number(process.env.PORT || 4173)
-const UPSTREAM = 'https://api.spela.svenskaspel.se'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -30,20 +30,21 @@ function send(res, code, body, headers = {}) {
   res.end(body)
 }
 
-async function proxySvs(req, res, subpath) {
-  const url = `${UPSTREAM}${subpath}`
+async function proxy(req, res, upstreamBase, subpath) {
+  const url = `${upstreamBase}${subpath}`
   try {
     const upstream = await fetch(url, {
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'KupongbordetPersonal/1.0',
+        'User-Agent':
+          'Mozilla/5.0 (compatible; KupongbordetPersonal/1.0)',
       },
     })
     const buf = Buffer.from(await upstream.arrayBuffer())
     send(res, upstream.status, buf, {
       'Content-Type':
         upstream.headers.get('content-type') || 'application/json',
-      'Cache-Control': 'public, max-age=60',
+      'Cache-Control': 'public, max-age=90',
     })
   } catch (err) {
     send(
@@ -75,8 +76,11 @@ function serveStatic(req, res) {
 const server = http.createServer((req, res) => {
   const url = req.url || '/'
   if (url.startsWith('/api/svs/')) {
-    const sub = url.slice('/api/svs'.length)
-    proxySvs(req, res, sub)
+    proxy(req, res, 'https://api.spela.svenskaspel.se', url.slice('/api/svs'.length))
+    return
+  }
+  if (url.startsWith('/api/fotmob/')) {
+    proxy(req, res, 'https://www.fotmob.com', url.slice('/api/fotmob'.length))
     return
   }
   serveStatic(req, res)

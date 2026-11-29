@@ -2,6 +2,7 @@ import { lookupH2H } from './memory'
 import type {
   FrameCell,
   H2HSummary,
+  MatchIntel,
   MatchRow,
   MemoryMatch,
   Sign,
@@ -55,36 +56,168 @@ export function isTwelve(frame: FrameCell): boolean {
   )
 }
 
-/** X is a real risk if odds, folk or memory say so. */
-export function xIsPlausible(
+/** Merge local memory H2H with FotMob H2H (FotMob oriented to our home/away). */
+function mergeH2H(
+  local: H2HSummary,
+  intel: MatchIntel | null | undefined,
+): H2HSummary {
+  if (!intel?.h2h?.length) return local
+  const counts: Record<Sign, number> = {
+    '1': local.counts['1'],
+    X: local.counts.X,
+    '2': local.counts['2'],
+  }
+  const recent = [...local.recent]
+  for (const m of intel.h2h) {
+    counts[m.result] += 1
+    recent.push({
+      ymd: m.ymd,
+      home: m.home,
+      away: m.away,
+      result: m.result,
+      score: m.score,
+    })
+  }
+  recent.sort((a, b) => b.ymd.localeCompare(a.ymd))
+  const meetings = counts['1'] + counts.X + counts['2']
+  let dominant: Sign | null = null
+  if (meetings >= 2) {
+    const entries = (Object.entries(counts) as [Sign, number][]).sort(
+      (a, b) => b[1] - a[1],
+    )
+    const [top, n] = entries[0]
+    if (n >= 2 && n > meetings / 2) dominant = top
+  }
+  return {
+    meetings,
+    counts,
+    dominant,
+    recent: recent.slice(0, 8),
+  }
+}
+
+function intelNotes(match: MatchRow): string[] {
+  const intel = match.intel
+  const notes: string[] = []
+  if (!intel) {
+    notes.push('Lagunderlag (FotMob) inte inläst för den här matchen.')
+    return notes
+  }
+  notes.push(intel.sourceNote)
+  if (intel.formationHome || intel.formationAway) {
+    notes.push(
+      `Formation: ${match.home} ${intel.formationHome ?? '–'} · ${match.away} ${intel.formationAway ?? '–'} (FotMob).`,
+    )
+  }
+  if (intel.formHome.length || intel.formAway.length) {
+    notes.push(
+      `Form (senaste, FotMob): ${match.home} ${intel.formHome.join(' ') || '–'} · ${match.away} ${intel.formAway.join(' ') || '–'}.`,
+    )
+  }
+  if (intel.injuries.length) {
+    const list = intel.injuries
+      .slice(0, 5)
+      .map((i) => `${i.name} (${i.team}, ${i.detail})`)
+      .join('; ')
+    notes.push(`Otillgängliga enligt FotMob: ${list}.`)
+  } else if (intel.fotmobMatchId) {
+    notes.push('Inga publicerade skador/avstängningar i FotMob för den här matchen.')
+  }
+  if (intel.h2h.length) {
+    const c = { '1': 0, X: 0, '2': 0 } as Record<Sign, number>
+    for (const m of intel.h2h) c[m.result] += 1
+    notes.push(
+      `FotMob H2H (orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
+    )
+  }
+  return notes
+}
+
+/** Serious enough to affect a tip (ignore landskamp/osäkert). */
+function seriousInjury(detail: string): boolean {
+  const d = detail.toLowerCase()
+  if (/international|landskamp|call[- ]?up/.test(d)) return false
+  if (/doubtful|osäker|questionable/.test(d) && !/skada|injury|suspend/.test(d))
+    return false
+  return /skada|injury|suspend|avstäng|banned|out for|out until|red card|rött/.test(
+    d,
+  ) || d === 'otillgänglig'
+}
+
+function injuriesOnSide(
   match: MatchRow,
+  favorite: Sign,
+): { team: string; list: MatchIntel['injuries'] } | null {
+  const intel = match.intel
+  if (!intel?.injuries?.length) return null
+  const favTeam =
+    favorite === '1' ? match.home : favorite === '2' ? match.away : null
+  if (!favTeam) return null
+  const onFav = intel.injuries.filter((i) => {
+    const sameTeam =
+      i.team.toLowerCase().includes(favTeam.toLowerCase().slice(0, 6)) ||
+      favTeam.toLowerCase().includes(i.team.toLowerCase().slice(0, 6))
+    return sameTeam && seriousInjury(i.detail)
+  })
+  return { team: favTeam, list: onFav }
+}
+
+/**
+ * Serious injuries on the favorite soften a spike to half.
+ * Alone they never force helgardering (odds/H2H/formkrav stil styr hel).
+ */
+function injuryBreaksSpike(
+  match: MatchRow,
+  favorite: Sign,
+): { level: 'none' | 'half'; text: string | null } {
+  const hit = injuriesOnSide(match, favorite)
+  if (!hit || hit.list.length === 0) return { level: 'none', text: null }
+  const names = hit.list
+    .slice(0, 3)
+    .map((i) => i.name)
+    .join(', ')
+  return {
+    level: 'half',
+    text: `${hit.list.length} allvarlig frånvaro på favoriten ${hit.team} (FotMob: ${names}). Spiken mjukas upp.`,
+  }
+}
+
+/** Poor form (no wins in listed results) on favorite can soften spike. */
+function poorFormOnFavorite(match: MatchRow, favorite: Sign): string | null {
+  const intel = match.intel
+  if (!intel) return null
+  const form =
+    favorite === '1'
+      ? intel.formHome
+      : favorite === '2'
+        ? intel.formAway
+        : null
+  if (!form || form.length < 4) return null
+  if (form.every((r) => r !== 'W')) {
+    const team = favorite === '1' ? match.home : match.away
+    return `${team} har ingen seger i de ${form.length} senaste redovisade matcherna (FotMob).`
+  }
+  return null
+}
+
+/** X risk from odds + H2H only — folkstreck ignored. */
+export function xIsPlausible(
+  _match: MatchRow,
   ref: Record<Sign, number> | null,
   h2h: H2HSummary | null,
 ): { plausible: boolean; reason: string } {
   const xRef = ref?.X ?? null
-  const xFolk = match.folkPct.X ?? 0
-  const upsetRef = ref
-    ? Math.max(ref['1'], ref['2'])
-    : null
   const weakerSide = ref ? Math.min(ref['1'], ref['2']) : null
+  const upsetRef = ref ? Math.max(ref['1'], ref['2']) : null
 
   if (h2h && h2h.counts.X >= 2) {
     return {
       plausible: true,
-      reason: `Minnet har X i ${h2h.counts.X} av ${h2h.meetings} möten.`,
+      reason: `H2H har X i ${h2h.counts.X} av ${h2h.meetings} möten.`,
     }
   }
   if (h2h?.dominant === 'X') {
-    return {
-      plausible: true,
-      reason: 'Dominant H2H-tecken är X.',
-    }
-  }
-  if (xFolk >= 24) {
-    return {
-      plausible: true,
-      reason: `Folket har ${xFolk.toFixed(0)} % på X.`,
-    }
+    return { plausible: true, reason: 'Dominant H2H-tecken är X.' }
   }
   if (xRef != null && xRef >= 22) {
     return {
@@ -92,12 +225,7 @@ export function xIsPlausible(
       reason: `Oddsreferens för X är ${xRef.toFixed(1).replace('.', ',')} %.`,
     }
   }
-  // X close to the weaker side / competitive with upset
-  if (
-    xRef != null &&
-    weakerSide != null &&
-    xRef + 2 >= weakerSide
-  ) {
+  if (xRef != null && weakerSide != null && xRef + 2 >= weakerSide) {
     return {
       plausible: true,
       reason: `X (${xRef.toFixed(0)} %) är i praktiken lika stark som den svagare sidan (${weakerSide.toFixed(0)} %).`,
@@ -114,17 +242,12 @@ export function xIsPlausible(
       reason: `X har ${xRef.toFixed(0)} % — för stor risk att lämna utanför 12.`,
     }
   }
-
   return {
     plausible: false,
-    reason: `X är tunt (${xRef != null ? `${xRef.toFixed(0)} % referens` : 'saknas'}, ${xFolk.toFixed(0)} % folk).`,
+    reason: `X är tunt (${xRef != null ? `${xRef.toFixed(0)} % referens` : 'saknas'}).`,
   }
 }
 
-/**
- * Never keep 12 when X threatens. Prefer 1X / X2, else 1X2.
- * Mirrors old Kupongbordet rule: “12 är inte tillåten” when X competes.
- */
 export function forbidTwelve(
   match: MatchRow,
   frame: FrameCell,
@@ -151,7 +274,6 @@ export function forbidTwelve(
     return { frame, kind: 'halvgardering' }
   }
 
-  // Prefer favorite + X (1X or X2). If favorite is X somehow, full hedge.
   if (favorite === 'X') {
     steps.push(
       `12 är inte tillåten när X hotar (${check.reason}) Favoriten är X → helgardering 1X2.`,
@@ -163,13 +285,11 @@ export function forbidTwelve(
   const upset: Sign = favorite === '1' ? '2' : '1'
   const upsetRef = ref?.[upset] ?? 0
 
-  // If X and upset are both strong vs favorite → 1X2
   if (xRef >= 24 && upsetRef >= 26 && (ref?.[favorite] ?? 0) < 48) {
-    const next: FrameCell = ['1', 'X', '2']
     steps.push(
       `12 är inte tillåten. ${check.reason} Både X och ${upset} är reella → helgardering 1X2.`,
     )
-    return { frame: next, kind: 'helgardering' }
+    return { frame: ['1', 'X', '2'], kind: 'helgardering' }
   }
 
   const next = sortFrame([favorite, 'X'])
@@ -179,15 +299,17 @@ export function forbidTwelve(
   return { frame: next, kind: 'halvgardering' }
 }
 
-/** Rule-based tip engine with explicit Swedish explanation steps. */
+/** Tip engine: odds + memory/H2H + FotMob injuries/form. Folkstreck does NOT drive picks. */
 export function decideTip(
   match: MatchRow,
   memory: MemoryMatch[],
 ): TipDecision {
   const steps: string[] = []
+  const notes = intelNotes(match)
   const fav = favoriteFromOdds(match)
   const ref = marginClean(match)
-  const h2h = lookupH2H(memory, match.home, match.away)
+  const localH2H = lookupH2H(memory, match.home, match.away)
+  const h2h = mergeH2H(localH2H, match.intel)
 
   if (!fav || !ref) {
     steps.push('Oddsunderlag saknas. Helgardering tills data finns.')
@@ -198,32 +320,25 @@ export function decideTip(
       memoryInfluence: 'none',
       steps,
       h2h: h2h.meetings ? h2h : null,
+      intelNotes: notes,
     }
   }
 
   const favorite = fav.sign
-  const folkTop = (Object.entries(match.folkPct) as [Sign, number][]).sort(
-    (a, b) => b[1] - a[1],
-  )[0]
   const favRef = ref[favorite]
-  const folkOnFav = match.folkPct[favorite]
-  const gap = favRef - folkOnFav
 
   steps.push(
     `Favorit enligt odds: ${favorite} (referens ${favRef.toFixed(1).replace('.', ',')} %).`,
   )
   steps.push(
-    `Folket har ${folkOnFav.toFixed(0)} % på ${favorite}` +
-      (folkTop[0] !== favorite
-        ? `; mest streck ligger på ${folkTop[0]} (${folkTop[1].toFixed(0)} %).`
-        : '.'),
+    'Folkstreck visas bara som info och styr inte tipset.',
   )
 
   if (h2h.meetings === 0) {
-    steps.push('Inga sparade H2H-möten i minnet för dessa lag.')
+    steps.push('Inga H2H-möten (minne/FotMob) för dessa lag.')
   } else {
     steps.push(
-      `${h2h.meetings} sparade möten: 1×${h2h.counts['1']}, X×${h2h.counts.X}, 2×${h2h.counts['2']}` +
+      `${h2h.meetings} H2H-möten: 1×${h2h.counts['1']}, X×${h2h.counts.X}, 2×${h2h.counts['2']}` +
         (h2h.dominant
           ? `. Dominant tecken: ${h2h.dominant}.`
           : '. Inget dominant tecken (≥2 och majoritet).'),
@@ -231,8 +346,6 @@ export function decideTip(
   }
 
   const clearFavorite = favRef >= 42 && fav.prob >= 0.38
-  const folkStronglyAgainst =
-    folkTop[0] !== favorite && folkTop[1] >= 48 && folkOnFav <= 32
 
   let frame: FrameCell = [favorite]
   let kind: TipDecision['kind'] = 'spik'
@@ -253,21 +366,36 @@ export function decideTip(
       kind = 'helgardering'
       steps.push('Tunn favoritmarginal. Helgardering 1X2.')
     }
-  } else if (folkStronglyAgainst) {
-    frame = sortFrame([favorite, folkTop[0]])
-    kind = 'halvgardering'
-    steps.push(
-      `Strecket ligger tungt på ${folkTop[0]} (${folkTop[1].toFixed(0)} %) mot oddsfavoriten. Halvgardering ${frame.join('')}.`,
-    )
   } else {
-    steps.push(
-      gap >= 8
-        ? `Värde: referens ligger ${gap.toFixed(1).replace('.', ',')} pp över strecket på ${favorite}. Spik.`
-        : `Spik på oddsfavoriten ${favorite}. Strecket styr inte valet.`,
-    )
+    steps.push(`Spik på oddsfavoriten ${favorite}.`)
   }
 
-  // Memory can break a spike into half-hedge
+  // Injury / form intel can soften a spike → half (never force hel alone)
+  const inj = injuryBreaksSpike(match, favorite)
+  if (kind === 'spik' && inj.level === 'half' && inj.text) {
+    const second = (Object.entries(ref) as [Sign, number][])
+      .filter(([s]) => s !== favorite)
+      .sort((a, b) => b[1] - a[1])[0]
+    if (second) {
+      frame = sortFrame([favorite, second[0]])
+      kind = 'halvgardering'
+      steps.push(`${inj.text} Halvgardering ${frame.join('')}.`)
+    }
+  } else if (kind === 'spik') {
+    const formNote = poorFormOnFavorite(match, favorite)
+    if (formNote) {
+      const second = (Object.entries(ref) as [Sign, number][])
+        .filter(([s]) => s !== favorite)
+        .sort((a, b) => b[1] - a[1])[0]
+      if (second) {
+        frame = sortFrame([favorite, second[0]])
+        kind = 'halvgardering'
+        steps.push(`${formNote} Halvgardering ${frame.join('')}.`)
+      }
+    }
+  }
+
+  // Memory / merged H2H can break a spike
   if (
     kind === 'spik' &&
     h2h.dominant &&
@@ -278,7 +406,7 @@ export function decideTip(
     kind = 'halvgardering'
     memoryInfluence = 'broke_spike'
     steps.push(
-      `Minnet bryter spiken: ${h2h.counts[h2h.dominant]} av ${h2h.meetings} möten slutade ${h2h.dominant} (orienterat hemma). Halvgardering ${frame.join('')}.`,
+      `H2H bryter spiken: ${h2h.counts[h2h.dominant]} av ${h2h.meetings} möten slutade ${h2h.dominant}. Halvgardering ${frame.join('')}.`,
     )
   } else if (
     kind === 'spik' &&
@@ -287,18 +415,17 @@ export function decideTip(
   ) {
     memoryInfluence = 'confirmed'
     steps.push(
-      `Minnet bekräftar spiken: dominant H2H ${h2h.dominant} (${h2h.counts[h2h.dominant]}/${h2h.meetings}).`,
+      `H2H bekräftar spiken: dominant ${h2h.dominant} (${h2h.counts[h2h.dominant]}/${h2h.meetings}).`,
     )
   } else if (h2h.meetings > 0 && h2h.dominant && kind !== 'spik') {
     memoryInfluence = 'weak'
-    steps.push('H2H finns men ramen styrs främst av odds/streck.')
+    steps.push('H2H finns men ramen styrs främst av odds/underlag.')
   }
 
   if (kind === 'spik' && memoryInfluence === 'none' && h2h.meetings < 2) {
-    steps.push('För få H2H i minnet för att påverka — odds får styra.')
+    steps.push('För få H2H för att påverka — odds får styra.')
   }
 
-  // Final guard: never leave 12 when X threatens
   const resolved = forbidTwelve(
     match,
     frame,
@@ -317,6 +444,7 @@ export function decideTip(
     memoryInfluence,
     steps,
     h2h: h2h.meetings ? h2h : null,
+    intelNotes: notes,
   }
 }
 

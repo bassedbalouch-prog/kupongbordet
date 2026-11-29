@@ -22,6 +22,7 @@ import {
   saveMemory,
   setOnboarded,
 } from './lib/storage'
+import { attachIntel } from './lib/fotmob'
 import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
 import { buildFrame, rowCount, summarizeKinds } from './lib/tips'
 import type {
@@ -54,6 +55,9 @@ export default function App() {
   const [loadState, setLoadState] = useState<'loading' | 'live' | 'sample'>(
     'loading',
   )
+  const [intelState, setIntelState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >('idle')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [memory, setMemory] = useState(ensureMemory)
   const [outcomes, setOutcomes] = useState(loadOutcomes)
@@ -110,6 +114,23 @@ export default function App() {
         saveMemory(merged)
         setMemory(merged)
         setLoadState('live')
+
+        // Enrich with FotMob injuries / form / H2H (public source; never invent)
+        setIntelState('loading')
+        try {
+          const [euroI, strykI] = await Promise.all([
+            attachIntel(euro.matches),
+            attachIntel(stryk.matches),
+          ])
+          if (cancelled) return
+          setDraws({
+            europatipset: { ...euro, matches: euroI },
+            stryktipset: { ...stryk, matches: strykI },
+          })
+          setIntelState('ready')
+        } catch {
+          if (!cancelled) setIntelState('error')
+        }
       } catch (err) {
         if (cancelled) return
         setLoadError(err instanceof Error ? err.message : String(err))
@@ -118,6 +139,7 @@ export default function App() {
           stryktipset: DRAWS.find((d) => d.product === 'stryktipset'),
         })
         setLoadState('sample')
+        setIntelState('idle')
       }
     })()
     return () => {
@@ -125,7 +147,7 @@ export default function App() {
     }
   }, [])
 
-  // Rebuild frame when draw identity or shape counts change
+  // Rebuild frame when draw identity, intel, or shape counts change
   useEffect(() => {
     if (!draw.matches.length) return
     const nextDecisions = shapeParsed.shape
@@ -138,7 +160,8 @@ export default function App() {
       draft &&
       draft.product === draw.product &&
       draft.drawNumber === draw.drawNumber &&
-      draft.frame.length === draw.matches.length
+      draft.frame.length === draw.matches.length &&
+      intelState !== 'ready'
 
     const fr = useDraft
       ? draft!.frame
@@ -148,7 +171,13 @@ export default function App() {
     const full = fr.reduce((n, c) => n * Math.max(c.length, 1), 1)
     setTargetRows(Math.min(250, full))
     setExpanded(1)
-  }, [draw.product, draw.drawNumber, draw.matches.length, shapeParsed.shape]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    draw.product,
+    draw.drawNumber,
+    draw.matches.length,
+    intelState,
+    shapeParsed.shape,
+  ]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const kinds = summarizeKinds(
     decisions.map((d, i) => {
@@ -406,6 +435,13 @@ export default function App() {
                   String(draw.netSale).replace(',', '.').replace(/\s/g, ''),
                 ).toLocaleString('sv-SE', { maximumFractionDigits: 0 })} kr`
               : ''}
+            {intelState === 'loading'
+              ? ' · hämtar FotMob-underlag…'
+              : intelState === 'ready'
+                ? ' · FotMob-underlag inläst'
+                : intelState === 'error'
+                  ? ' · FotMob ej tillgängligt'
+                  : ''}
           </p>
         ) : loadState === 'loading' ? (
           <p className="sample-note">Hämtar aktuell omgång…</p>
@@ -415,6 +451,10 @@ export default function App() {
             {loadError ? ` — ${loadError}` : ''} — ingen live-inlämning
           </p>
         )}
+        <p className="sample-note">
+          Folkstreck visas som info — styr inte tipset. Tips bygger på odds,
+          H2H/minne och FotMob (skador/form) när data finns.
+        </p>
       </section>
 
       <ShapeControls

@@ -672,6 +672,58 @@ button {
   color: var(--muted);
 }
 
+.badge.intel {
+  background: color-mix(in srgb, var(--amber, #d4a017) 22%, transparent);
+  color: var(--amber, #e6c35c);
+}
+
+.intel-form {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+.intel-form strong {
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.intel-block {
+  margin-bottom: 0.85rem;
+}
+
+.intel-list {
+  margin: 0 0 0.55rem;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.intel-list li + li {
+  margin-top: 0.3rem;
+}
+
+.injury-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.injury-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--ink);
+  padding: 0.35rem 0.45rem;
+  border-left: 2px solid var(--amber, #d4a017);
+  background: color-mix(in srgb, var(--amber, #d4a017) 8%, transparent);
+}
+
 .dock {
   position: fixed;
   left: 0;

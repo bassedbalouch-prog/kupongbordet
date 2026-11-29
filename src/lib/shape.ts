@@ -99,7 +99,9 @@ function halfFrame(
 
   // Never leave 12 when X threatens (same guard as tip engine)
   const steps: string[] = []
-  const h2h = lookupH2H(memory, match.home, match.away)
+  // Prefer merged H2H from tip decision (local minne + FotMob); fall back to local only
+  const h2h =
+    decision.h2h ?? lookupH2H(memory, match.home, match.away)
   const resolved = forbidTwelve(
     match,
     frame,
