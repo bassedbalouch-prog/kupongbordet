@@ -130,11 +130,11 @@ button {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 780;
-  font-size: clamp(2.35rem, 10.5vw, 3.4rem);
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  font-size: clamp(1.85rem, 8vw, 3rem);
+  line-height: 1;
+  letter-spacing: -0.055em;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   animation: rise 0.7s ease both;
 }
 
