@@ -1,0 +1,149 @@
+import { decideTip } from './tips'
+import type {
+  FrameCell,
+  MatchRow,
+  MemoryMatch,
+  Sign,
+  TipDecision,
+} from './types'
+
+export type ShapeCounts = {
+  spikes: number
+  half: number
+  full: number
+}
+
+export function parseShape(
+  spikeText: string,
+  halfText: string,
+  fullText: string,
+): { shape: ShapeCounts | null; error: string | null } {
+  const fields = [spikeText, halfText, fullText]
+  if (!fields.some((t) => t.trim() !== '')) {
+    return { shape: null, error: null }
+  }
+  const spikes = parseCount(spikeText)
+  const half = parseCount(halfText)
+  const full = parseCount(fullText)
+  if (spikes == null || half == null || full == null) {
+    return {
+      shape: null,
+      error: 'Skriv hela tal från 0 till 13 i alla tre fält, eller lämna alla tomma.',
+    }
+  }
+  if (spikes + half + full !== 13) {
+    return {
+      shape: null,
+      error: `${spikes} + ${half} + ${full} är ${spikes + half + full} matcher. Det ska vara 13.`,
+    }
+  }
+  return { shape: { spikes, half, full }, error: null }
+}
+
+function parseCount(raw: string): number | null {
+  const t = raw.trim()
+  if (!/^\d+$/.test(t)) return null
+  const n = Number(t)
+  return n > 13 ? null : n
+}
+
+function favoriteSign(decision: TipDecision): Sign {
+  return decision.favorite
+}
+
+function sortSigns(cell: Sign[]): FrameCell {
+  const order: Sign[] = ['1', 'X', '2']
+  return order.filter((s) => cell.includes(s))
+}
+
+function halfFrame(match: MatchRow, decision: TipDecision): FrameCell {
+  const fav = favoriteSign(decision)
+  // Prefer engine's own half frame if already half; else fav + next market
+  if (decision.kind === 'halvgardering' && decision.frame.length === 2) {
+    return [...decision.frame]
+  }
+  const order: Sign[] = ['1', 'X', '2']
+  const others = order
+    .filter((s) => s !== fav)
+    .map((s) => {
+      const o = match.odds[s]
+      const p = o && o > 1 ? 1 / o : 0
+      return { s, p }
+    })
+    .sort((a, b) => b.p - a.p)
+  const second: Sign = others[0]?.s ?? (fav === 'X' ? '1' : 'X')
+  // Avoid illegal 12 if possible — prefer fav+X when 12 would result
+  if (
+    ((fav === '1' && second === '2') || (fav === '2' && second === '1')) &&
+    match.odds.X
+  ) {
+    return sortSigns([fav, 'X'])
+  }
+  return sortSigns([fav, second])
+}
+
+/**
+ * Like old Kupongbordet `he`: assign full hedges to riskiest matches,
+ * then halves, remainder spikes. Counts must sum to 13.
+ * “Källan väljer vilka matcher — inte hur många.”
+ */
+export function applyShape(
+  matches: MatchRow[],
+  memory: MemoryMatch[],
+  shape: ShapeCounts,
+): TipDecision[] {
+  const natural = matches.map((m) => decideTip(m, memory))
+
+  const ranked = natural
+    .map((d, mi) => ({
+      mi,
+      hedge: d.kind === 'helgardering' ? 0 : d.kind === 'halvgardering' ? 1 : 2,
+      q: (() => {
+        const o = matches[mi].odds[d.favorite]
+        return o && o > 1 ? 1 / o : 0
+      })(),
+    }))
+    .sort((a, b) => a.hedge - b.hedge || a.q - b.q || a.mi - b.mi)
+
+  const fullSet = new Set(ranked.slice(0, shape.full).map((x) => x.mi))
+  const halfSet = new Set(
+    ranked.slice(shape.full, shape.full + shape.half).map((x) => x.mi),
+  )
+
+  return natural.map((d, mi) => {
+    const match = matches[mi]
+    if (fullSet.has(mi)) {
+      return {
+        ...d,
+        frame: ['1', 'X', '2'] as FrameCell,
+        kind: 'helgardering' as const,
+        steps: [
+          ...d.steps,
+          `Formkrav: helgardering (${shape.full} st). Riskigaste matcherna får 1X2.`,
+        ],
+      }
+    }
+    if (halfSet.has(mi)) {
+      const frame = halfFrame(match, d)
+      return {
+        ...d,
+        frame,
+        kind: 'halvgardering' as const,
+        steps: [
+          ...d.steps,
+          `Formkrav: halvgardering (${shape.half} st) → ${frame.join('')}.`,
+        ],
+      }
+    }
+    const fav = favoriteSign(d)
+    return {
+      ...d,
+      frame: [fav] as FrameCell,
+      kind: 'spik' as const,
+      steps: [
+        ...d.steps,
+        `Formkrav: spik (${shape.spikes} st) på favoriten ${fav}.`,
+      ],
+    }
+  })
+}

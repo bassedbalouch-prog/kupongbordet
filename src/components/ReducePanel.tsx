@@ -34,8 +34,15 @@ export function ReducePanel({
     ? reduceFreely(frame, weights, Math.min(targetRows, 2000), 7)
     : null
 
+  const shapeSummary = {
+    spikes: frame.filter((c) => c.length === 1).length,
+    half: frame.filter((c) => c.length === 2).length,
+    full: frame.filter((c) => c.length >= 3).length,
+  }
+
   function patch(mi: number, sign: Sign, value: number) {
     const allowed = frame[mi] ?? []
+    if (!allowed.includes(sign)) return
     const next = weights.map((row, i) =>
       i === mi ? setWeight(row, sign, value, allowed) : row,
     )
@@ -49,10 +56,19 @@ export function ReducePanel({
       </button>
       <h2>Reducera fritt</h2>
       <p className="lede">
-        Spelvikter per match (1/X/2 = 100 %). Svenska Spel slumpar rader enligt
-        procenten — det är inte ett matematiskt R-system. Bara tecken i din ram
-        får vikt &gt; 0.
+        Först tippas ramen (spik/halv/hel). Sedan fördelas spelvikter bara på
+        valda tecken — bortvalda är 0, summa 100 per match. Svenska Spel
+        slumpar rader enligt procenten; det är inte ett matematiskt R-system.
       </p>
+
+      <div className="panel-block">
+        <h3>Din ram (före fördelning)</h3>
+        <p className="muted">
+          {shapeSummary.spikes} spik · {shapeSummary.half} halv ·{' '}
+          {shapeSummary.full} hel = {full.toLocaleString('sv-SE')} rader i
+          matematisk produkt
+        </p>
+      </div>
 
       <div className="reduce-tools">
         <label className="reduce-target">
@@ -71,23 +87,23 @@ export function ReducePanel({
           />
         </label>
         <p className="muted small">
-          Full ram {full.toLocaleString('sv-SE')} rader · tänkt kostnad{' '}
-          {targetRows.toLocaleString('sv-SE')} kr
+          Tänkt kostnad {targetRows.toLocaleString('sv-SE')} kr · SvS slumpar
+          enligt spelvikterna
         </p>
         <div className="seed-row">
+          <button
+            type="button"
+            className="btn-chip"
+            onClick={() => onWeights(weightsFromOdds(matches, frame))}
+          >
+            Från odds (SvS-standard)
+          </button>
           <button
             type="button"
             className="btn-chip"
             onClick={() => onWeights(weightsFromFrame(frame))}
           >
             Jämn delning
-          </button>
-          <button
-            type="button"
-            className="btn-chip"
-            onClick={() => onWeights(weightsFromOdds(matches, frame))}
-          >
-            Från odds
           </button>
           <button
             type="button"
@@ -101,7 +117,7 @@ export function ReducePanel({
 
       {!ok && (
         <p className="warn-banner">
-          Varje match måste summera till 100 % på valda tecken.
+          Varje match måste summera till 100 % på valda tecken (bortvalda = 0).
         </p>
       )}
 
@@ -116,6 +132,7 @@ export function ReducePanel({
                 <strong>
                   {String(m.nr).padStart(2, '0')} {m.home}–{m.away}
                 </strong>
+                <span className="val-chip">Val {cell.join('') || '–'}</span>
                 <span className={sum === 100 ? 'ok-sum' : 'bad-sum'}>
                   {sum} %
                 </span>
@@ -165,12 +182,15 @@ export function ReducePanel({
           <p className="muted">
             {preview.targetRows.toLocaleString('sv-SE')} dragningar ·{' '}
             {preview.uniqueRows.toLocaleString('sv-SE')} unika rader. Utfallet
-            hos Svenska Spel kan avvika.
+            hos Svenska Spel kan avvika. Tabellen är inte verifierade
+            enkelrader.
           </p>
           <ul className="plain-list compact">
             {matches.slice(0, 5).map((m, i) => (
               <li key={m.nr}>
-                <strong>{String(m.nr).padStart(2, '0')}</strong>
+                <strong>
+                  {String(m.nr).padStart(2, '0')} · {frame[i]?.join('') || '–'}
+                </strong>
                 <span>
                   1:{preview.empirical[i]['1']} X:{preview.empirical[i].X} 2:
                   {preview.empirical[i]['2']}
@@ -179,7 +199,8 @@ export function ReducePanel({
             ))}
           </ul>
           <p className="muted small">
-            Exempelrad: {preview.rows[0]?.join(' ') ?? '–'}
+            Exempelrad (bara tecken från ramen):{' '}
+            {preview.rows[0]?.join(' ') ?? '–'}
           </p>
         </div>
       )}

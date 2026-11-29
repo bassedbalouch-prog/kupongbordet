@@ -4,10 +4,12 @@ import { Landing } from './components/Landing'
 import { MatchCard } from './components/MatchCard'
 import { MemoryView } from './components/MemoryView'
 import { ReducePanel } from './components/ReducePanel'
+import { ShapeControls } from './components/ShapeControls'
 import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
 import { memoryForProduct, upsertMemory } from './lib/memory'
 import { weightsFromOdds } from './lib/reduce'
+import { applyShape, parseShape } from './lib/shape'
 import {
   getCoupon,
   isOnboarded,
@@ -59,6 +61,9 @@ export default function App() {
   const [savedFlash, setSavedFlash] = useState(false)
   const [weights, setWeights] = useState<WeightRow[]>([])
   const [targetRows, setTargetRows] = useState(250)
+  const [spikeText, setSpikeText] = useState('')
+  const [halfText, setHalfText] = useState('')
+  const [fullText, setFullText] = useState('')
 
   const draw: Draw =
     draws[product] ?? DRAWS.find((d) => d.product === product)!
@@ -68,10 +73,17 @@ export default function App() {
     [memory, draw.product, draw.drawNumber],
   )
 
-  const decisions = useMemo(
-    () => buildFrame(draw.matches, usableMemory),
-    [draw, usableMemory],
+  const shapeParsed = useMemo(
+    () => parseShape(spikeText, halfText, fullText),
+    [spikeText, halfText, fullText],
   )
+
+  const decisions = useMemo(() => {
+    if (shapeParsed.shape) {
+      return applyShape(draw.matches, usableMemory, shapeParsed.shape)
+    }
+    return buildFrame(draw.matches, usableMemory)
+  }, [draw, usableMemory, shapeParsed.shape])
 
   const [frame, setFrame] = useState<FrameCell[]>(() =>
     decisions.map((d) => d.frame),
@@ -113,34 +125,30 @@ export default function App() {
     }
   }, [])
 
-  // Rebuild frame when draw identity changes
+  // Rebuild frame when draw identity or shape counts change
   useEffect(() => {
     if (!draw.matches.length) return
+    const nextDecisions = shapeParsed.shape
+      ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
+      : buildFrame(draw.matches, usableMemory)
+
     const draft = loadDraft()
-    const nextDecisions = buildFrame(
-      draw.matches,
-      memoryForProduct(memory, draw.product, draw.drawNumber),
-    )
-    if (
+    const useDraft =
+      !shapeParsed.shape &&
       draft &&
       draft.product === draw.product &&
       draft.drawNumber === draw.drawNumber &&
       draft.frame.length === draw.matches.length
-    ) {
-      setFrame(draft.frame)
-      setWeights(weightsFromOdds(draw.matches, draft.frame))
-    } else {
-      const fr = nextDecisions.map((d) => d.frame)
-      setFrame(fr)
-      setWeights(weightsFromOdds(draw.matches, fr))
-    }
-    const full = nextDecisions.reduce(
-      (n, d) => n * Math.max(d.frame.length, 1),
-      1,
-    )
+
+    const fr = useDraft
+      ? draft!.frame
+      : nextDecisions.map((d) => d.frame)
+    setFrame(fr)
+    setWeights(weightsFromOdds(draw.matches, fr))
+    const full = fr.reduce((n, c) => n * Math.max(c.length, 1), 1)
     setTargetRows(Math.min(250, full))
     setExpanded(1)
-  }, [draw.product, draw.drawNumber, draw.matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draw.product, draw.drawNumber, draw.matches.length, shapeParsed.shape]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const kinds = summarizeKinds(
     decisions.map((d, i) => {
@@ -163,14 +171,29 @@ export default function App() {
   }
 
   function applyProposal() {
-    const next = decisions.map((d) => d.frame)
+    const nextDecisions = shapeParsed.shape
+      ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
+      : buildFrame(draw.matches, usableMemory)
+    const next = nextDecisions.map((d) => d.frame)
     setFrame(next)
+    // Spelvikter AFTER tip frame (odds/market on selected signs only)
     setWeights(weightsFromOdds(draw.matches, next))
     saveDraft({
       product: draw.product,
       drawNumber: draw.drawNumber,
       frame: next,
     })
+  }
+
+  function applyShapeForm() {
+    if (!shapeParsed.shape || shapeParsed.error) return
+    applyProposal()
+  }
+
+  function clearShapeForm() {
+    setSpikeText('')
+    setHalfText('')
+    setFullText('')
   }
 
   function toggleSign(matchIdx: number, sign: Sign) {
@@ -393,6 +416,19 @@ export default function App() {
           </p>
         )}
       </section>
+
+      <ShapeControls
+        spikeText={spikeText}
+        halfText={halfText}
+        fullText={fullText}
+        error={shapeParsed.error}
+        active={shapeParsed.shape}
+        onSpike={setSpikeText}
+        onHalf={setHalfText}
+        onFull={setFullText}
+        onApply={applyShapeForm}
+        onClear={clearShapeForm}
+      />
 
       <main className="match-list">
         {draw.matches.map((m, i) => (

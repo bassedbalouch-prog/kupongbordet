@@ -2,23 +2,44 @@ import type { FrameCell, MatchRow, Sign, TipDecision, WeightRow } from './types'
 
 const SIGNS: Sign[] = ['1', 'X', '2']
 
-/** Even split across selected signs in the frame (classic 100/50/33…). */
-export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
-  return frame.map((cell) => {
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    if (!cell.length) return w
-    const each = Math.floor(100 / cell.length)
-    let rest = 100 - each * cell.length
-    for (const s of cell) {
-      w[s] = each + (rest > 0 ? 1 : 0)
-      if (rest > 0) rest -= 1
+/**
+ * Largest-remainder allocation to integers summing to 100.
+ * Matches old Kupongbordet `ke()`.
+ */
+export function allocate100(parts: number[]): number[] {
+  const cleaned = parts.map((p) => (p > 0 ? p : 0))
+  const sum = cleaned.reduce((a, b) => a + b, 0)
+  if (sum <= 0) {
+    const n = cleaned.length || 1
+    const each = Math.floor(100 / n)
+    const out = cleaned.map(() => each)
+    let rest = 100 - each * n
+    for (let i = 0; i < out.length && rest > 0; i++) {
+      out[i] += 1
+      rest -= 1
     }
-    return w
-  })
+    return out
+  }
+  const scaled = cleaned.map((p) => (100 * p) / sum)
+  const floors = scaled.map((p) => Math.floor(p))
+  let rem = 100 - floors.reduce((a, b) => a + b, 0)
+  const order = scaled
+    .map((p, i) => ({ i, frac: p - Math.floor(p) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i)
+  const out = floors.slice()
+  for (let i = 0; i < order.length && rem > 0; i++) {
+    out[order[i].i] += 1
+    rem -= 1
+  }
+  return out
 }
 
-/** Seed weights from odds reference % but only on selected signs; renormalize to 100. */
-export function weightsFromOdds(
+/**
+ * Spelvikter AFTER tip frame — same as old app `Oe(match, frameSigns)`:
+ * only selected signs get weight; proportional to market (1/odds);
+ * unselected = 0; sum = 100.
+ */
+export function weightsFromFrameMarket(
   matches: MatchRow[],
   frame: FrameCell[],
 ): WeightRow[] {
@@ -26,30 +47,40 @@ export function weightsFromOdds(
     const cell = frame[i] ?? []
     const w: WeightRow = { '1': 0, X: 0, '2': 0 }
     if (!cell.length) return w
-    const inv: Partial<Record<Sign, number>> = {}
-    let sum = 0
-    for (const s of cell) {
+    const markets = cell.map((s) => {
       const o = m.odds[s]
-      const p = o && o > 1 ? 1 / o : 1
-      inv[s] = p
-      sum += p
-    }
-    if (sum <= 0) return weightsFromFrame([cell])[0]
-    let used = 0
+      return o && o > 1 ? 1 / o : 1
+    })
+    const ints = allocate100(markets)
     cell.forEach((s, idx) => {
-      if (idx === cell.length - 1) {
-        w[s] = Math.max(0, 100 - used)
-      } else {
-        const v = Math.round(((inv[s] as number) / sum) * 100)
-        w[s] = v
-        used += v
-      }
+      w[s] = ints[idx] ?? 0
     })
     return w
   })
 }
 
-/** Seed from folk streck on selected signs. */
+/** Even split across selected signs (100 / 50-50 / 34-33-33). */
+export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
+  return frame.map((cell) => {
+    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
+    if (!cell.length) return w
+    const ints = allocate100(cell.map(() => 1))
+    cell.forEach((s, idx) => {
+      w[s] = ints[idx] ?? 0
+    })
+    return w
+  })
+}
+
+/** Alias — odds/market seed is the SvS/old-app default. */
+export function weightsFromOdds(
+  matches: MatchRow[],
+  frame: FrameCell[],
+): WeightRow[] {
+  return weightsFromFrameMarket(matches, frame)
+}
+
+/** Seed from folk streck on selected signs only (optional; not old-app default). */
 export function weightsFromFolk(
   matches: MatchRow[],
   frame: FrameCell[],
@@ -58,18 +89,9 @@ export function weightsFromFolk(
     const cell = frame[i] ?? []
     const w: WeightRow = { '1': 0, X: 0, '2': 0 }
     if (!cell.length) return w
-    let sum = 0
-    for (const s of cell) sum += m.folkPct[s] || 0
-    if (sum <= 0) return weightsFromFrame([cell])[0]
-    let used = 0
+    const ints = allocate100(cell.map((s) => m.folkPct[s] || 0))
     cell.forEach((s, idx) => {
-      if (idx === cell.length - 1) {
-        w[s] = Math.max(0, 100 - used)
-      } else {
-        const v = Math.round((m.folkPct[s] / sum) * 100)
-        w[s] = v
-        used += v
-      }
+      w[s] = ints[idx] ?? 0
     })
     return w
   })
@@ -88,6 +110,7 @@ export function setWeight(
   const remaining = 100 - v
   if (others.length === 0) {
     next[sign] = 100
+    for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
     return next
   }
   if (others.length === 1) {
@@ -95,26 +118,18 @@ export function setWeight(
     for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
     return next
   }
-  // Two others: keep their ratio if possible
   const oSum = others.reduce((a, s) => a + row[s], 0)
-  if (oSum <= 0) {
-    const each = Math.floor(remaining / others.length)
-    let rest = remaining - each * others.length
-    for (const s of others) {
-      next[s] = each + (rest > 0 ? 1 : 0)
-      if (rest > 0) rest -= 1
+  const ratios = oSum > 0 ? others.map((s) => row[s]) : others.map(() => 1)
+  const remParts = allocate100(ratios)
+  let used = 0
+  others.forEach((s, i) => {
+    if (i === others.length - 1) next[s] = Math.max(0, remaining - used)
+    else {
+      const part = Math.round((remParts[i] / 100) * remaining)
+      next[s] = part
+      used += part
     }
-  } else {
-    let used = 0
-    others.forEach((s, i) => {
-      if (i === others.length - 1) next[s] = Math.max(0, remaining - used)
-      else {
-        const part = Math.round((row[s] / oSum) * remaining)
-        next[s] = part
-        used += part
-      }
-    })
-  }
+  })
   for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
   return next
 }
@@ -122,12 +137,14 @@ export function setWeight(
 export function weightsOk(weights: WeightRow[], frame: FrameCell[]): boolean {
   return weights.every((w, i) => {
     const cell = frame[i] ?? []
-    const sum = SIGNS.reduce((a, s) => a + (cell.includes(s) ? w[s] : 0), 0)
-    return sum === 100 && cell.every((s) => w[s] > 0)
+    if (!cell.length) return false
+    const sum = cell.reduce((a, s) => a + w[s], 0)
+    // Unselected must be 0; selected must be > 0 and sum 100
+    const outsideOk = SIGNS.every((s) => cell.includes(s) || w[s] === 0)
+    return outsideOk && sum === 100 && cell.every((s) => w[s] > 0)
   })
 }
 
-/** Mulberry32 PRNG for reproducible demos. */
 function mulberry32(seed: number) {
   return () => {
     let t = (seed += 0x6d2b79f5)
@@ -153,14 +170,12 @@ export type ReducedSystem = {
   targetRows: number
   uniqueRows: number
   rows: Sign[][]
-  /** Empirical % of each sign per match after sampling. */
   empirical: WeightRow[]
 }
 
 /**
- * Simulate Svenska Spel “reducera fritt”: sample `targetRows` full coupons
- * where each match picks 1/X/2 with probability = spelvikter.
- * Duplicate rows can occur (SvS slump); we keep them for cost, report unique.
+ * Simulate SvS “reducera fritt”: AFTER the tip frame is fixed, sample rows
+ * using spelvikter as probabilities (unselected signs never appear).
  */
 export function reduceFreely(
   frame: FrameCell[],
@@ -175,6 +190,7 @@ export function reduceFreely(
 
   for (let i = 0; i < n; i++) {
     const row: Sign[] = frame.map((cell, mi) => {
+      // Guard: never pick outside frame
       const s = pickSign(weights[mi] ?? { '1': 100, X: 0, '2': 0 }, cell, rnd)
       counts[mi][s] += 1
       return s
@@ -182,25 +198,19 @@ export function reduceFreely(
     rows.push(row)
   }
 
-  const empirical = counts.map((c) => {
+  const empirical = counts.map((c, mi) => {
+    const cell = frame[mi] ?? []
     const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    for (const s of SIGNS) w[s] = Math.round((c[s] / n) * 100)
-    // fix rounding to 100
-    const sum = w['1'] + w.X + w['2']
-    if (sum !== 100) {
-      const top = (SIGNS as Sign[]).sort((a, b) => w[b] - w[a])[0]
-      w[top] += 100 - sum
-    }
+    const parts = cell.map((s) => c[s])
+    const ints = allocate100(parts.map((p) => p || 0))
+    cell.forEach((s, idx) => {
+      w[s] = ints[idx] ?? 0
+    })
     return w
   })
 
   const unique = new Set(rows.map((r) => r.join(''))).size
   return { targetRows: n, uniqueRows: unique, rows, empirical }
-}
-
-export function mSystemLine(rows: Sign[][]): string {
-  // Compact: show first few unique patterns as illustration — SvS M-format for full system is huge
-  return `M${rows.length},${rows[0]?.join(',') ?? ''}`
 }
 
 export function suggestTargetRows(
