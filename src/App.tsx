@@ -8,7 +8,7 @@ import { ShapeControls } from './components/ShapeControls'
 import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
 import { memoryForProduct, upsertMemory } from './lib/memory'
-import { weightsFromOdds } from './lib/reduce'
+import { weightsFromConviction } from './lib/reduce'
 import { applyShape, parseShape } from './lib/shape'
 import {
   getCoupon,
@@ -167,7 +167,7 @@ export default function App() {
       ? draft!.frame
       : nextDecisions.map((d) => d.frame)
     setFrame(fr)
-    setWeights(weightsFromOdds(draw.matches, fr))
+    setWeights(weightsFromConviction(draw.matches, fr, nextDecisions))
     const full = fr.reduce((n, c) => n * Math.max(c.length, 1), 1)
     setTargetRows(Math.min(250, full))
     setExpanded(1)
@@ -205,8 +205,8 @@ export default function App() {
       : buildFrame(draw.matches, usableMemory)
     const next = nextDecisions.map((d) => d.frame)
     setFrame(next)
-    // Spelvikter AFTER tip frame (odds/market on selected signs only)
-    setWeights(weightsFromOdds(draw.matches, next))
+    // Spelvikter AFTER tip frame — conviction (H2H/FotMob), not even/odds
+    setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
     saveDraft({
       product: draw.product,
       drawNumber: draw.drawNumber,
@@ -243,7 +243,10 @@ export default function App() {
         drawNumber: draw.drawNumber,
         frame: next,
       })
-      setWeights(weightsFromOdds(draw.matches, next))
+      const nextDecisions = shapeParsed.shape
+        ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
+        : buildFrame(draw.matches, usableMemory)
+      setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
       return next
     })
   }
@@ -367,6 +370,7 @@ export default function App() {
       <ReducePanel
         matches={draw.matches}
         frame={frame}
+        decisions={decisions}
         weights={weights}
         targetRows={targetRows}
         onWeights={setWeights}

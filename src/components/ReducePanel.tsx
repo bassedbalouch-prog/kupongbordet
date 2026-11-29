@@ -1,16 +1,24 @@
 import {
   reduceFreely,
   setWeight,
+  weightsFromConviction,
   weightsFromFolk,
   weightsFromFrame,
   weightsFromOdds,
   weightsOk,
 } from '../lib/reduce'
-import type { FrameCell, MatchRow, Sign, WeightRow } from '../lib/types'
+import type {
+  FrameCell,
+  MatchRow,
+  Sign,
+  TipDecision,
+  WeightRow,
+} from '../lib/types'
 
 type Props = {
   matches: MatchRow[]
   frame: FrameCell[]
+  decisions: TipDecision[]
   weights: WeightRow[]
   targetRows: number
   onWeights: (w: WeightRow[]) => void
@@ -21,6 +29,7 @@ type Props = {
 export function ReducePanel({
   matches,
   frame,
+  decisions,
   weights,
   targetRows,
   onWeights,
@@ -56,9 +65,12 @@ export function ReducePanel({
       </button>
       <h2>Reducera fritt</h2>
       <p className="lede">
-        Först tippas ramen (spik/halv/hel). Sedan fördelas spelvikter bara på
-        valda tecken — bortvalda är 0, summa 100 per match. Svenska Spel
-        slumpar rader enligt procenten; det är inte ett matematiskt R-system.
+        Hos Svenska Spel sätter du procent (spelvikter) per match och önskat
+        antal rader — sedan <strong>slumpas</strong> raderna enligt procenten.
+        Ingen R/U-garanti. Jämn 33/33/33 eller 50/50 ger ingen edge: då
+        behandlas dina garderingar lika och systemet kan dra rader du inte tror
+        på. Default här väger i stället mot tippets ankare, H2H och FotMob
+        (skador/form). Bortvalda tecken = 0, summa 100.
       </p>
 
       <div className="panel-block">
@@ -88,15 +100,25 @@ export function ReducePanel({
         </label>
         <p className="muted small">
           Tänkt kostnad {targetRows.toLocaleString('sv-SE')} kr · SvS slumpar
-          enligt spelvikterna
+          enligt spelvikterna. Spela inte för nära hela ramen — då jämnas
+          fördelningen ut.
         </p>
         <div className="seed-row">
+          <button
+            type="button"
+            className="btn-chip primary-chip"
+            onClick={() =>
+              onWeights(weightsFromConviction(matches, frame, decisions))
+            }
+          >
+            Från övertygelse (default)
+          </button>
           <button
             type="button"
             className="btn-chip"
             onClick={() => onWeights(weightsFromOdds(matches, frame))}
           >
-            Från odds (SvS-standard)
+            Från odds
           </button>
           <button
             type="button"
@@ -113,6 +135,10 @@ export function ReducePanel({
             Från folket
           </button>
         </div>
+        <p className="muted small">
+          Default = tippankare + H2H + form − skador. Jämn/odds/folk är valfria
+          frön — inte tipplogik.
+        </p>
       </div>
 
       {!ok && (
@@ -126,6 +152,7 @@ export function ReducePanel({
           const cell = frame[i] ?? []
           const w = weights[i] ?? { '1': 0, X: 0, '2': 0 }
           const sum = cell.reduce((a, s) => a + w[s], 0)
+          const fav = decisions[i]?.favorite
           return (
             <li key={m.nr} className="weight-card">
               <header>
@@ -133,6 +160,9 @@ export function ReducePanel({
                   {String(m.nr).padStart(2, '0')} {m.home}–{m.away}
                 </strong>
                 <span className="val-chip">Val {cell.join('') || '–'}</span>
+                {fav && cell.includes(fav) ? (
+                  <span className="val-chip soft">Ankare {fav}</span>
+                ) : null}
                 <span className={sum === 100 ? 'ok-sum' : 'bad-sum'}>
                   {sum} %
                 </span>
@@ -143,7 +173,9 @@ export function ReducePanel({
                   return (
                     <label
                       key={s}
-                      className={`weight-sign${on ? '' : ' off'}`}
+                      className={`weight-sign${on ? '' : ' off'}${
+                        on && s === fav ? ' fav' : ''
+                      }`}
                     >
                       <span className="sign-letter">{s}</span>
                       <input

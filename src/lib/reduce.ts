@@ -1,4 +1,10 @@
-import type { FrameCell, MatchRow, Sign, TipDecision, WeightRow } from './types'
+import type {
+  FrameCell,
+  MatchRow,
+  Sign,
+  TipDecision,
+  WeightRow,
+} from './types'
 
 const SIGNS: Sign[] = ['1', 'X', '2']
 
@@ -34,10 +40,114 @@ export function allocate100(parts: number[]): number[] {
   return out
 }
 
+function seriousInjury(detail: string): boolean {
+  const d = detail.toLowerCase()
+  if (/international|landskamp|call[- ]?up/.test(d)) return false
+  if (/doubtful|osäker|questionable/.test(d) && !/skada|injury|suspend/.test(d))
+    return false
+  return (
+    /skada|injury|suspend|avstäng|banned|out for|out until|red card|rött/.test(
+      d,
+    ) || d === 'otillgänglig'
+  )
+}
+
+function injuryCountOnSign(match: MatchRow, sign: Sign): number {
+  if (sign === 'X' || !match.intel?.injuries?.length) return 0
+  const team = sign === '1' ? match.home : match.away
+  return match.intel.injuries.filter((i) => {
+    const same =
+      i.team.toLowerCase().includes(team.toLowerCase().slice(0, 6)) ||
+      team.toLowerCase().includes(i.team.toLowerCase().slice(0, 6))
+    return same && seriousInjury(i.detail)
+  }).length
+}
+
+function formWins(form: string[]): number {
+  return form.filter((r) => r === 'W').length
+}
+
+function formLosses(form: string[]): number {
+  return form.filter((r) => r === 'L').length
+}
+
+function formScoreForSign(match: MatchRow, sign: Sign): number {
+  const intel = match.intel
+  if (!intel || sign === 'X') return 0
+  const form = sign === '1' ? intel.formHome : intel.formAway
+  if (form.length < 3) return 0
+  return formWins(form) - formLosses(form)
+}
+
 /**
- * Spelvikter AFTER tip frame — same as old app `Oe(match, frameSigns)`:
- * only selected signs get weight; proportional to market (1/odds);
- * unselected = 0; sum = 100.
+ * Conviction raw score for a selected sign — H2H + tip anchor + FotMob.
+ * Never uses odds or folkstreck.
+ */
+export function convictionScore(
+  match: MatchRow,
+  decision: TipDecision | undefined,
+  sign: Sign,
+): number {
+  let score = 8 // floor so every selected sign stays > 0 after allocate100
+
+  const fav = decision?.favorite
+  if (fav === sign) score += 55
+
+  const h2h = decision?.h2h
+  if (h2h) {
+    score += (h2h.counts[sign] ?? 0) * 14
+    if (h2h.dominant === sign) score += 28
+    if (sign === 'X' && h2h.counts.X >= 1) score += 6
+  }
+
+  if (sign === '1' || sign === '2') {
+    const fs = formScoreForSign(match, sign)
+    score += Math.max(-12, Math.min(24, fs * 8))
+    const inj = injuryCountOnSign(match, sign)
+    score -= Math.min(30, inj * 12)
+  } else {
+    // X: mild boost when form is even / no dominant H2H
+    const hs = formScoreForSign(match, '1')
+    const as = formScoreForSign(match, '2')
+    if (Math.abs(hs - as) <= 1) score += 10
+    if (!h2h?.dominant) score += 8
+  }
+
+  if (decision?.memoryInfluence === 'confirmed' && fav === sign) score += 12
+  if (decision?.memoryInfluence === 'broke_spike' && fav === sign) score += 6
+
+  // Kind softens overconfidence on hedges
+  if (decision?.kind === 'helgardering' && fav === sign) score -= 8
+  if (decision?.kind === 'spik' && fav === sign) score += 20
+
+  return Math.max(1, score)
+}
+
+/**
+ * Default spelvikter: bias toward tip conviction / H2H / FotMob.
+ * Only selected signs get weight; sum = 100. Not even, not odds-market.
+ */
+export function weightsFromConviction(
+  matches: MatchRow[],
+  frame: FrameCell[],
+  decisions: TipDecision[],
+): WeightRow[] {
+  return matches.map((m, i) => {
+    const cell = frame[i] ?? []
+    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
+    if (!cell.length) return w
+    const d = decisions[i]
+    const parts = cell.map((s) => convictionScore(m, d, s))
+    const ints = allocate100(parts)
+    cell.forEach((s, idx) => {
+      w[s] = ints[idx] ?? 0
+    })
+    return w
+  })
+}
+
+/**
+ * Market (1/odds) on selected signs — optional SvS-style seed, not our default.
  */
 export function weightsFromFrameMarket(
   matches: MatchRow[],
@@ -59,7 +169,7 @@ export function weightsFromFrameMarket(
   })
 }
 
-/** Even split across selected signs (100 / 50-50 / 34-33-33). */
+/** Even split across selected signs (100 / 50-50 / 34-33-33). Avoid as default. */
 export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
   return frame.map((cell) => {
     const w: WeightRow = { '1': 0, X: 0, '2': 0 }
@@ -72,7 +182,7 @@ export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
   })
 }
 
-/** Alias — odds/market seed is the SvS/old-app default. */
+/** Odds/market seed — optional, not tip-engine default. */
 export function weightsFromOdds(
   matches: MatchRow[],
   frame: FrameCell[],
@@ -80,7 +190,7 @@ export function weightsFromOdds(
   return weightsFromFrameMarket(matches, frame)
 }
 
-/** Seed from folk streck on selected signs only (optional; not old-app default). */
+/** Seed from folk streck on selected signs only (optional info seed). */
 export function weightsFromFolk(
   matches: MatchRow[],
   frame: FrameCell[],
@@ -139,7 +249,6 @@ export function weightsOk(weights: WeightRow[], frame: FrameCell[]): boolean {
     const cell = frame[i] ?? []
     if (!cell.length) return false
     const sum = cell.reduce((a, s) => a + w[s], 0)
-    // Unselected must be 0; selected must be > 0 and sum 100
     const outsideOk = SIGNS.every((s) => cell.includes(s) || w[s] === 0)
     return outsideOk && sum === 100 && cell.every((s) => w[s] > 0)
   })
@@ -176,6 +285,7 @@ export type ReducedSystem = {
 /**
  * Simulate SvS “reducera fritt”: AFTER the tip frame is fixed, sample rows
  * using spelvikter as probabilities (unselected signs never appear).
+ * No R/U guarantee — pure weighted random draw, same idea as SvS.
  */
 export function reduceFreely(
   frame: FrameCell[],
@@ -190,7 +300,6 @@ export function reduceFreely(
 
   for (let i = 0; i < n; i++) {
     const row: Sign[] = frame.map((cell, mi) => {
-      // Guard: never pick outside frame
       const s = pickSign(weights[mi] ?? { '1': 100, X: 0, '2': 0 }, cell, rnd)
       counts[mi][s] += 1
       return s

@@ -361,6 +361,23 @@ button {
   margin-top: 0.75rem;
 }
 
+.btn-chip.primary-chip {
+  border-color: color-mix(in srgb, var(--lime) 55%, var(--line));
+  background: color-mix(in srgb, var(--lime) 18%, transparent);
+  color: var(--lime);
+  font-weight: 650;
+}
+
+.val-chip.soft {
+  color: var(--lime);
+  opacity: 0.9;
+}
+
+.weight-sign.fav {
+  border-color: color-mix(in srgb, var(--lime) 45%, var(--line));
+  background: color-mix(in srgb, var(--lime) 10%, transparent);
+}
+
 .btn-chip {
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.04);
