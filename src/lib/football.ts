@@ -54,12 +54,11 @@ export function leagueTier(league: string): FootballContext['leagueTier'] {
   return 'unknown'
 }
 
-/** Derby / rivalry: many H2H or known rivalry name pairs. */
-export function isRivalry(match: MatchRow, h2hCount: number): boolean {
-  if (h2hCount >= 6) return true
+/** Known derbies / rivalries only — deep H2H alone is not automatic derby. */
+export function isRivalry(match: MatchRow, _h2hCount: number): boolean {
   const pair = `${match.home} ${match.away}`.toLowerCase()
   const derbies =
-    /arsenal.*tottenham|tottenham.*arsenal|liverpool.*everton|everton.*liverpool|man(?:chester)? city.*man(?:chester)? utd|man(?:chester)? utd.*man(?:chester)? city|inter.*milan|milan.*inter|real madrid.*barcelona|barcelona.*real madrid|dortmund.*schalke|ajax.*feyenoord|ai[k].*djurg|djurg.*ai[k]|hammarby.*djurg|göteborg.*malmö|celtic.*rangers/i
+    /arsenal.*(?:tottenham|spurs)|(?:tottenham|spurs).*arsenal|liverpool.*everton|everton.*liverpool|man(?:chester)?\s*city.*man(?:chester)?\s*u|man(?:chester)?\s*u.*man(?:chester)?\s*city|inter.*milan|milan.*inter|real\s*madrid.*barcelona|barcelona.*real\s*madrid|atl(?:etico|ético).*real\s*madrid|real\s*madrid.*atl(?:etico|ético)|dortmund.*schalke|schalke.*dortmund|ajax.*feyenoord|feyenoord.*ajax|benfica.*porto|porto.*benfica|celtic.*rangers|rangers.*celtic|ai[k].*djurg|djurg.*ai[k]|hammarby.*djurg|djurg.*hammarby|göteborg.*malmö|malmö.*göteborg|roma.*lazio|lazio.*roma|west\s*ham.*tottenham|newcastle.*sunderland|sunderland.*newcastle/i
   return derbies.test(pair)
 }
 
@@ -127,9 +126,11 @@ export function buildFootballContext(match: MatchRow): FootballContext {
 
   if (rivalry) {
     notes.push(
-      h2hDepth >= 6
-        ? `Djup rival-H2H (${h2hDepth} möten) — derbykänsla, hellre gardering.`
-        : 'Känd rivalitet / derby — utfall mer oförutsägbara, gardera bredare.',
+      'Känd rivalitet / derby — utfall mer oförutsägbara, gardera bredare.',
+    )
+  } else if (h2hDepth >= 6) {
+    notes.push(
+      `Djup H2H-historik (${h2hDepth} möten) — mer data, men inte automatiskt derby.`,
     )
   }
 

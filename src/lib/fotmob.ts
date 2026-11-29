@@ -249,8 +249,9 @@ export async function fetchMatchIntel(
     )
 
     const forms = details.content?.matchFacts?.teamForm ?? []
-    const formHomeRaw = forms[0] ?? []
-    const formAwayRaw = forms[1] ?? []
+    // FotMob returns oldest→newest; reverse so index 0 is most recent
+    const formHomeRaw = [...(forms[0] ?? [])].reverse()
+    const formAwayRaw = [...(forms[1] ?? [])].reverse()
     const formHome = formHomeRaw
       .slice(0, 6)
       .map((f) => f.resultString ?? '?')
