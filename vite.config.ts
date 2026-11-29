@@ -47,6 +47,9 @@ export default defineConfig({
       workbox: {
         navigateFallback: '/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // New deploys activate on next open/reload without waiting
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],
