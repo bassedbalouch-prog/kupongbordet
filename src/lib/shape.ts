@@ -162,7 +162,9 @@ export function applyShape(
         kind,
         steps: [
           ...d.steps,
-          `Formkrav: ${kind} (${shape.half} halv-platser) → ${frame.join('')}.`,
+          frame.length >= 3
+            ? `Formkrav gav halv, men 12 med X-risk blev ${frame.join('')}.`
+            : `Formkrav: halvgardering (${shape.half} st) → ${frame.join('')}.`,
         ],
       }
     }
