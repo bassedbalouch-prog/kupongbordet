@@ -1,4 +1,4 @@
-import { decideTip, forbidTwelve, sortFrame } from './tips'
+import { decideTip, forbidTwelve, sortFrame, tipRiskScore } from './tips'
 import { lookupH2H } from './memory'
 import type {
   FrameCell,
@@ -57,22 +57,19 @@ function sortSigns(cell: Sign[]): FrameCell {
   return order.filter((s) => cell.includes(s))
 }
 
-function refFromOdds(match: MatchRow): Record<Sign, number> | null {
-  const raw: Partial<Record<Sign, number>> = {}
-  let sum = 0
-  for (const s of ['1', 'X', '2'] as Sign[]) {
-    const o = match.odds[s]
-    if (o == null || o <= 1) return null
-    const p = 1 / o
-    raw[s] = p
-    sum += p
+/** Second sign for half-hedge without odds: prefer X, else other side from H2H. */
+function halfCover(decision: TipDecision, fav: Sign): Sign {
+  const h2h = decision.h2h
+  if (fav === 'X') {
+    if (h2h) {
+      if (h2h.counts['1'] >= h2h.counts['2']) return '1'
+      return '2'
+    }
+    return '1'
   }
-  if (sum <= 0) return null
-  return {
-    '1': ((raw['1'] as number) / sum) * 100,
-    X: ((raw.X as number) / sum) * 100,
-    '2': ((raw['2'] as number) / sum) * 100,
-  }
+  if (h2h?.counts.X) return 'X'
+  if (h2h?.dominant && h2h.dominant !== fav) return h2h.dominant
+  return 'X'
 }
 
 function halfFrame(
@@ -84,39 +81,26 @@ function halfFrame(
   let frame: FrameCell =
     decision.kind === 'halvgardering' && decision.frame.length === 2
       ? [...decision.frame]
-      : (() => {
-          const others = (['1', 'X', '2'] as Sign[])
-            .filter((s) => s !== fav)
-            .map((s) => {
-              const o = match.odds[s]
-              const p = o && o > 1 ? 1 / o : 0
-              return { s, p }
-            })
-            .sort((a, b) => b.p - a.p)
-          const second: Sign = others[0]?.s ?? (fav === 'X' ? '1' : 'X')
-          return sortSigns([fav, second])
-        })()
+      : sortSigns([fav, halfCover(decision, fav)])
 
-  // Never leave 12 when X threatens (same guard as tip engine)
   const steps: string[] = []
-  // Prefer merged H2H from tip decision (local minne + FotMob); fall back to local only
   const h2h =
     decision.h2h ?? lookupH2H(memory, match.home, match.away)
+  const formUncertain = !decision.h2h?.dominant
   const resolved = forbidTwelve(
     match,
     frame,
     fav,
-    refFromOdds(match),
     h2h.meetings ? h2h : null,
+    formUncertain,
     steps,
   )
   return sortFrame(resolved.frame)
 }
 
 /**
- * Like old Kupongbordet `he`: assign full hedges to riskiest matches,
+ * Assign full hedges to riskiest matches (H2H/form/skador — never odds),
  * then halves, remainder spikes. Counts must sum to 13.
- * “Källan väljer vilka matcher — inte hur många.”
  */
 export function applyShape(
   matches: MatchRow[],
@@ -128,13 +112,14 @@ export function applyShape(
   const ranked = natural
     .map((d, mi) => ({
       mi,
+      // Prefer natural hel first, then risk score (no odds)
       hedge: d.kind === 'helgardering' ? 0 : d.kind === 'halvgardering' ? 1 : 2,
-      q: (() => {
-        const o = matches[mi].odds[d.favorite]
-        return o && o > 1 ? 1 / o : 0
-      })(),
+      risk: tipRiskScore(d, matches[mi]),
     }))
-    .sort((a, b) => a.hedge - b.hedge || a.q - b.q || a.mi - b.mi)
+    .sort(
+      (a, b) =>
+        a.hedge - b.hedge || b.risk - a.risk || a.mi - b.mi,
+    )
 
   const fullSet = new Set(ranked.slice(0, shape.full).map((x) => x.mi))
   const halfSet = new Set(
@@ -150,7 +135,7 @@ export function applyShape(
         kind: 'helgardering' as const,
         steps: [
           ...d.steps,
-          `Formkrav: helgardering (${shape.full} st). Riskigaste matcherna får 1X2.`,
+          `Formkrav: helgardering (${shape.full} st). Riskigaste matcherna (H2H/form/skador) får 1X2.`,
         ],
       }
     }
@@ -175,14 +160,13 @@ export function applyShape(
       ...d,
       frame: [fav] as FrameCell,
       kind: 'spik' as const,
-      // Form overrides prior hedge/memory badges for display consistency
       memoryInfluence:
         d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
       steps: [
-        ...d.steps.filter((s) => !/Minnet bryter spiken/i.test(s)),
+        ...d.steps.filter((s) => !/Minnet bryter spiken|H2H och form/i.test(s)),
         d.memoryInfluence === 'broke_spike'
-          ? `Minnet ville bryta spiken, men formkravet behåller spik ${fav}.`
-          : `Formkrav: spik (${shape.spikes} st) på favoriten ${fav}.`,
+          ? `Underlaget ville gardera, men formkravet behåller spik ${fav}.`
+          : `Formkrav: spik (${shape.spikes} st) på ankaret ${fav} (H2H/form — inte odds).`,
       ],
     }
   })

@@ -452,8 +452,8 @@ export default function App() {
           </p>
         )}
         <p className="sample-note">
-          Folkstreck visas som info — styr inte tipset. Tips bygger på odds,
-          H2H/minne och FotMob (skador/form) när data finns.
+          Odds och folkstreck visas som info — styr inte tipset. Tips bygger
+          på H2H/minne och FotMob (skador/form), plus kupongform.
         </p>
       </section>
 
