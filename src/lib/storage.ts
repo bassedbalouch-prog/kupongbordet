@@ -1,0 +1,104 @@
+import type { MemoryMatch, OutcomeStat, SavedCoupon, TipDecision } from './types'
+
+const KEYS = {
+  memory: 'kb2:minne:v1',
+  coupons: 'kb2:kupong:v1',
+  outcomes: 'kb2:utfall:v1',
+  draft: 'kb2:draft:v1',
+  onboarded: 'kb2:onboarded:v1',
+} as const
+
+function readJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return fallback
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+function writeJSON(key: string, value: unknown) {
+  localStorage.setItem(key, JSON.stringify(value))
+}
+
+export function loadMemory(): MemoryMatch[] {
+  return readJSON<MemoryMatch[]>(KEYS.memory, [])
+}
+
+export function saveMemory(rows: MemoryMatch[]) {
+  writeJSON(KEYS.memory, rows)
+}
+
+export function loadCoupons(): SavedCoupon[] {
+  return readJSON<SavedCoupon[]>(KEYS.coupons, [])
+}
+
+export function saveCoupon(coupon: SavedCoupon) {
+  const all = loadCoupons().filter(
+    (c) =>
+      !(c.product === coupon.product && c.drawNumber === coupon.drawNumber),
+  )
+  all.push(coupon)
+  writeJSON(KEYS.coupons, all)
+}
+
+export function getCoupon(
+  product: string,
+  drawNumber: string,
+): SavedCoupon | undefined {
+  return loadCoupons().find(
+    (c) => c.product === product && c.drawNumber === drawNumber,
+  )
+}
+
+export function loadOutcomes(): OutcomeStat[] {
+  return readJSON<OutcomeStat[]>(KEYS.outcomes, [])
+}
+
+export function recordOutcomes(stats: OutcomeStat[]) {
+  const existing = loadOutcomes()
+  const key = (s: OutcomeStat) =>
+    `${s.product}:${s.drawNumber}:${s.matchNr}`
+  const map = new Map(existing.map((s) => [key(s), s]))
+  for (const s of stats) map.set(key(s), s)
+  writeJSON(KEYS.outcomes, [...map.values()])
+}
+
+export type DraftState = {
+  product: string
+  drawNumber: string
+  frame: TipDecision['frame'][]
+  decisionsMeta?: { kind: TipDecision['kind']; memoryInfluence: TipDecision['memoryInfluence'] }[]
+}
+
+export function loadDraft(): DraftState | null {
+  return readJSON<DraftState | null>(KEYS.draft, null)
+}
+
+export function saveDraft(draft: DraftState) {
+  writeJSON(KEYS.draft, draft)
+}
+
+export function isOnboarded(): boolean {
+  return localStorage.getItem(KEYS.onboarded) === '1'
+}
+
+export function setOnboarded() {
+  localStorage.setItem(KEYS.onboarded, '1')
+}
+
+export function accuracySummary(outcomes: OutcomeStat[]) {
+  const total = outcomes.length
+  const hits = outcomes.filter((o) => o.hit).length
+  const byKind = {
+    spik: { n: 0, hits: 0 },
+    halvgardering: { n: 0, hits: 0 },
+    helgardering: { n: 0, hits: 0 },
+  }
+  for (const o of outcomes) {
+    byKind[o.kind].n += 1
+    if (o.hit) byKind[o.kind].hits += 1
+  }
+  return { total, hits, pct: total ? (hits / total) * 100 : 0, byKind }
+}

@@ -1,0 +1,320 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CouponDock } from './components/CouponDock'
+import { Landing } from './components/Landing'
+import { MatchCard } from './components/MatchCard'
+import { MemoryView } from './components/MemoryView'
+import { StatsView } from './components/StatsView'
+import { DRAWS, SEED_MEMORY } from './data/sample'
+import { memoryForProduct, upsertMemory } from './lib/memory'
+import {
+  getCoupon,
+  isOnboarded,
+  loadMemory,
+  loadOutcomes,
+  recordOutcomes,
+  saveCoupon,
+  saveDraft,
+  saveMemory,
+  setOnboarded,
+  loadDraft,
+} from './lib/storage'
+import { buildFrame, rowCount, summarizeKinds } from './lib/tips'
+import type {
+  FrameCell,
+  OutcomeStat,
+  Product,
+  Sign,
+  TipDecision,
+} from './lib/types'
+import './App.css'
+
+type View = 'landing' | 'tips' | 'memory' | 'stats'
+
+function ensureMemory(): ReturnType<typeof loadMemory> {
+  const existing = loadMemory()
+  if (existing.length >= 20) return existing
+  const merged = upsertMemory(existing, SEED_MEMORY)
+  saveMemory(merged)
+  return merged
+}
+
+export default function App() {
+  const [view, setView] = useState<View>(() =>
+    isOnboarded() ? 'tips' : 'landing',
+  )
+  const [product, setProduct] = useState<Product>('europatipset')
+  const [memory, setMemory] = useState(ensureMemory)
+  const [outcomes, setOutcomes] = useState(loadOutcomes)
+  const [expanded, setExpanded] = useState<number | null>(1)
+  const [savedFlash, setSavedFlash] = useState(false)
+
+  const draw = DRAWS.find((d) => d.product === product)!
+  const usableMemory = useMemo(
+    () => memoryForProduct(memory, draw.product, draw.drawNumber),
+    [memory, draw.product, draw.drawNumber],
+  )
+
+  const decisions = useMemo(
+    () => buildFrame(draw.matches, usableMemory),
+    [draw, usableMemory],
+  )
+
+  const [frame, setFrame] = useState<FrameCell[]>(() =>
+    decisions.map((d) => d.frame),
+  )
+
+  // Rebuild frame when product/memory decisions change
+  useEffect(() => {
+    const draft = loadDraft()
+    if (
+      draft &&
+      draft.product === draw.product &&
+      draft.drawNumber === draw.drawNumber &&
+      draft.frame.length === draw.matches.length
+    ) {
+      setFrame(draft.frame)
+    } else {
+      setFrame(decisions.map((d) => d.frame))
+    }
+    setExpanded(1)
+  }, [draw.product, draw.drawNumber]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const kinds = summarizeKinds(
+    decisions.map((d, i) => ({
+      ...d,
+      frame: frame[i] ?? d.frame,
+      kind:
+        (frame[i]?.length ?? 1) === 1
+          ? 'spik'
+          : (frame[i]?.length ?? 3) === 2
+            ? 'halvgardering'
+            : 'helgardering',
+    })) as TipDecision[],
+  )
+
+  const rows = rowCount(frame)
+
+  function start() {
+    setOnboarded()
+    setView('tips')
+  }
+
+  function applyProposal() {
+    const next = decisions.map((d) => d.frame)
+    setFrame(next)
+    saveDraft({
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      frame: next,
+    })
+  }
+
+  function toggleSign(matchIdx: number, sign: Sign) {
+    setFrame((prev) => {
+      const cell = [...(prev[matchIdx] ?? [])]
+      const i = cell.indexOf(sign)
+      if (i >= 0) {
+        if (cell.length === 1) return prev
+        cell.splice(i, 1)
+      } else {
+        cell.push(sign)
+      }
+      const order: Sign[] = ['1', 'X', '2']
+      const sorted = order.filter((s) => cell.includes(s))
+      const next = prev.map((c, idx) => (idx === matchIdx ? sorted : c))
+      saveDraft({
+        product: draw.product,
+        drawNumber: draw.drawNumber,
+        frame: next,
+      })
+      return next
+    })
+  }
+
+  function save() {
+    saveCoupon({
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      frame,
+      locked: true,
+      savedAt: new Date().toISOString(),
+    })
+    setSavedFlash(true)
+    window.setTimeout(() => setSavedFlash(false), 2000)
+  }
+
+  function demoFillOutcomes() {
+    const coupon = getCoupon(draw.product, draw.drawNumber)
+    const usedFrame = coupon?.frame ?? frame
+    const demoResults: Sign[] = draw.matches.map((m, i) => {
+      // Prefer memory-aware demo: Arsenal-City ends 2 to showcase memory
+      if (m.home === 'Arsenal' && m.away === 'Manchester City') return '2'
+      if (m.home === 'AIK' && m.away === 'Djurgården') return '1'
+      const cell = usedFrame[i] ?? ['1']
+      return cell[0]
+    })
+
+    const stats: OutcomeStat[] = draw.matches.map((m, i) => {
+      const tipped = usedFrame[i] ?? ['1']
+      const result = demoResults[i]
+      const len = tipped.length
+      const kind =
+        len === 1 ? 'spik' : len === 2 ? 'halvgardering' : 'helgardering'
+      return {
+        product: draw.product,
+        drawNumber: draw.drawNumber,
+        matchNr: m.nr,
+        home: m.home,
+        away: m.away,
+        tipped,
+        kind,
+        result,
+        hit: tipped.includes(result),
+        recordedAt: new Date().toISOString(),
+      }
+    })
+
+    // Also append finished matches into memory
+    const rowsMem = draw.matches.map((m, i) => ({
+      id: `${draw.product}-${draw.drawNumber}-${m.nr}`,
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      ymd: '2026-12-06',
+      home: m.home,
+      away: m.away,
+      folkSign: (Object.entries(m.folkPct).sort(
+        (a, b) => b[1] - a[1],
+      )[0][0] ?? '1') as Sign,
+      folkPct: m.folkPct,
+      result: demoResults[i],
+      score:
+        demoResults[i] === 'X'
+          ? '1–1'
+          : demoResults[i] === '1'
+            ? '2–0'
+            : '0–2',
+    }))
+    const merged = upsertMemory(memory, rowsMem)
+    saveMemory(merged)
+    setMemory(merged)
+
+    recordOutcomes(stats)
+    setOutcomes(loadOutcomes())
+    saveCoupon({
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      frame: usedFrame,
+      locked: true,
+      savedAt: new Date().toISOString(),
+      results: demoResults,
+    })
+  }
+
+  const influenced = decisions
+    .map((d, i) => ({
+      nr: draw.matches[i].nr,
+      home: draw.matches[i].home,
+      away: draw.matches[i].away,
+      decision: d,
+    }))
+    .filter(
+      (x) =>
+        x.decision.memoryInfluence === 'broke_spike' ||
+        x.decision.memoryInfluence === 'confirmed',
+    )
+
+  if (view === 'landing') {
+    return <Landing memoryCount={memory.length} onStart={start} />
+  }
+
+  if (view === 'memory') {
+    return (
+      <MemoryView
+        memory={memory}
+        influenced={influenced}
+        onBack={() => setView('tips')}
+      />
+    )
+  }
+
+  if (view === 'stats') {
+    return (
+      <StatsView
+        outcomes={outcomes}
+        onBack={() => setView('tips')}
+        onDemoFill={demoFillOutcomes}
+      />
+    )
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div>
+          <p className="eyebrow compact">Personlig tippare</p>
+          <h1 className="brand-sm">Kupongbordet</h1>
+        </div>
+        <p className="top-disclaimer">18+</p>
+      </header>
+
+      <div className="product-switch" role="tablist">
+        {DRAWS.map((d) => (
+          <button
+            key={d.product}
+            type="button"
+            role="tab"
+            aria-selected={product === d.product}
+            className={product === d.product ? 'on' : ''}
+            onClick={() => setProduct(d.product)}
+          >
+            {d.product === 'stryktipset' ? 'Stryktipset' : 'Europatipset'}
+          </button>
+        ))}
+      </div>
+
+      <section className="draw-banner">
+        <h2>{draw.label}</h2>
+        <p>
+          Spelstopp {new Date(draw.closeTime).toLocaleString('sv-SE', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}{' '}
+          · {usableMemory.length} matcher i minnet
+        </p>
+        <p className="sample-note">Exempelomgång (seed) — ingen live-inlämning</p>
+      </section>
+
+      <main className="match-list">
+        {draw.matches.map((m, i) => (
+          <MatchCard
+            key={`${draw.product}-${m.nr}`}
+            match={m}
+            decision={decisions[i]}
+            frame={frame[i] ?? decisions[i].frame}
+            expanded={expanded === m.nr}
+            onToggle={() =>
+              setExpanded((cur) => (cur === m.nr ? null : m.nr))
+            }
+            onToggleSign={(s) => toggleSign(i, s)}
+          />
+        ))}
+      </main>
+
+      <CouponDock
+        spikar={kinds.spikar}
+        halv={kinds.halv}
+        hel={kinds.hel}
+        rows={rows}
+        memoryHits={kinds.memoryHits}
+        saved={savedFlash || !!getCoupon(draw.product, draw.drawNumber)}
+        onApply={applyProposal}
+        onSave={save}
+        onOpenMemory={() => setView('memory')}
+        onOpenStats={() => setView('stats')}
+      />
+    </div>
+  )
+}
