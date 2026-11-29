@@ -1,4 +1,5 @@
-import { decideTip } from './tips'
+import { decideTip, forbidTwelve, sortFrame } from './tips'
+import { lookupH2H } from './memory'
 import type {
   FrameCell,
   MatchRow,
@@ -56,30 +57,58 @@ function sortSigns(cell: Sign[]): FrameCell {
   return order.filter((s) => cell.includes(s))
 }
 
-function halfFrame(match: MatchRow, decision: TipDecision): FrameCell {
+function refFromOdds(match: MatchRow): Record<Sign, number> | null {
+  const raw: Partial<Record<Sign, number>> = {}
+  let sum = 0
+  for (const s of ['1', 'X', '2'] as Sign[]) {
+    const o = match.odds[s]
+    if (o == null || o <= 1) return null
+    const p = 1 / o
+    raw[s] = p
+    sum += p
+  }
+  if (sum <= 0) return null
+  return {
+    '1': ((raw['1'] as number) / sum) * 100,
+    X: ((raw.X as number) / sum) * 100,
+    '2': ((raw['2'] as number) / sum) * 100,
+  }
+}
+
+function halfFrame(
+  match: MatchRow,
+  decision: TipDecision,
+  memory: MemoryMatch[],
+): FrameCell {
   const fav = favoriteSign(decision)
-  // Prefer engine's own half frame if already half; else fav + next market
-  if (decision.kind === 'halvgardering' && decision.frame.length === 2) {
-    return [...decision.frame]
-  }
-  const order: Sign[] = ['1', 'X', '2']
-  const others = order
-    .filter((s) => s !== fav)
-    .map((s) => {
-      const o = match.odds[s]
-      const p = o && o > 1 ? 1 / o : 0
-      return { s, p }
-    })
-    .sort((a, b) => b.p - a.p)
-  const second: Sign = others[0]?.s ?? (fav === 'X' ? '1' : 'X')
-  // Avoid illegal 12 if possible — prefer fav+X when 12 would result
-  if (
-    ((fav === '1' && second === '2') || (fav === '2' && second === '1')) &&
-    match.odds.X
-  ) {
-    return sortSigns([fav, 'X'])
-  }
-  return sortSigns([fav, second])
+  let frame: FrameCell =
+    decision.kind === 'halvgardering' && decision.frame.length === 2
+      ? [...decision.frame]
+      : (() => {
+          const others = (['1', 'X', '2'] as Sign[])
+            .filter((s) => s !== fav)
+            .map((s) => {
+              const o = match.odds[s]
+              const p = o && o > 1 ? 1 / o : 0
+              return { s, p }
+            })
+            .sort((a, b) => b.p - a.p)
+          const second: Sign = others[0]?.s ?? (fav === 'X' ? '1' : 'X')
+          return sortSigns([fav, second])
+        })()
+
+  // Never leave 12 when X threatens (same guard as tip engine)
+  const steps: string[] = []
+  const h2h = lookupH2H(memory, match.home, match.away)
+  const resolved = forbidTwelve(
+    match,
+    frame,
+    fav,
+    refFromOdds(match),
+    h2h.meetings ? h2h : null,
+    steps,
+  )
+  return sortFrame(resolved.frame)
 }
 
 /**
@@ -124,14 +153,16 @@ export function applyShape(
       }
     }
     if (halfSet.has(mi)) {
-      const frame = halfFrame(match, d)
+      const frame = halfFrame(match, d, memory)
+      const kind =
+        frame.length >= 3 ? ('helgardering' as const) : ('halvgardering' as const)
       return {
         ...d,
         frame,
-        kind: 'halvgardering' as const,
+        kind,
         steps: [
           ...d.steps,
-          `Formkrav: halvgardering (${shape.half} st) → ${frame.join('')}.`,
+          `Formkrav: ${kind} (${shape.half} halv-platser) → ${frame.join('')}.`,
         ],
       }
     }
