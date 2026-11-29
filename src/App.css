@@ -50,7 +50,8 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: auto;
   isolation: isolate;
 }
 
@@ -129,9 +130,11 @@ button {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 780;
-  font-size: clamp(2.8rem, 14vw, 4.2rem);
-  line-height: 0.95;
-  letter-spacing: -0.04em;
+  font-size: clamp(2.35rem, 10.5vw, 3.4rem);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   animation: rise 0.7s ease both;
 }
 
