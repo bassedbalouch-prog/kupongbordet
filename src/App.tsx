@@ -146,12 +146,16 @@ export default function App() {
   function demoFillOutcomes() {
     const coupon = getCoupon(draw.product, draw.drawNumber)
     const usedFrame = coupon?.frame ?? frame
+    // Deterministic demo facit: some hits, some misses (not always 100 %).
     const demoResults: Sign[] = draw.matches.map((m, i) => {
-      // Prefer memory-aware demo: Arsenal-City ends 2 to showcase memory
       if (m.home === 'Arsenal' && m.away === 'Manchester City') return '2'
       if (m.home === 'AIK' && m.away === 'Djurgården') return '1'
-      const cell = usedFrame[i] ?? ['1']
-      return cell[0]
+      if (m.home === 'Malmö FF' && m.away === 'Hammarby') return 'X'
+      if (m.home === 'Bayern München' && m.away === 'Dortmund') return '1'
+      if (m.home === 'Liverpool' && m.away === 'Chelsea') return 'X'
+      if (m.home === 'Real Madrid' && m.away === 'Sevilla') return '1'
+      const cycle: Sign[] = ['1', 'X', '2']
+      return cycle[i % 3]
     })
 
     const stats: OutcomeStat[] = draw.matches.map((m, i) => {
