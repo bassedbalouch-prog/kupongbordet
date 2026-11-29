@@ -111,6 +111,8 @@ function emptyIntel(note: string): MatchIntel {
     formAway: [],
     formScoreHome: null,
     formScoreAway: null,
+    lastMatchIsoHome: null,
+    lastMatchIsoAway: null,
     h2h: [],
     formationHome: null,
     formationAway: null,
@@ -195,6 +197,7 @@ export async function fetchMatchIntel(
           teamForm?: {
             resultString?: string
             result?: number
+            date?: { utcTime?: string }
           }[][]
         }
         h2h?: {
@@ -246,14 +249,18 @@ export async function fetchMatchIntel(
     )
 
     const forms = details.content?.matchFacts?.teamForm ?? []
-    const formHome = (forms[0] ?? [])
+    const formHomeRaw = forms[0] ?? []
+    const formAwayRaw = forms[1] ?? []
+    const formHome = formHomeRaw
       .slice(0, 6)
       .map((f) => f.resultString ?? '?')
       .filter(Boolean)
-    const formAway = (forms[1] ?? [])
+    const formAway = formAwayRaw
       .slice(0, 6)
       .map((f) => f.resultString ?? '?')
       .filter(Boolean)
+    const lastMatchIsoHome = formHomeRaw[0]?.date?.utcTime ?? null
+    const lastMatchIsoAway = formAwayRaw[0]?.date?.utcTime ?? null
 
     const h2h: MatchIntel['h2h'] = []
     for (const m of details.content?.h2h?.matches ?? []) {
@@ -289,6 +296,8 @@ export async function fetchMatchIntel(
       formAway,
       formScoreHome: weightedFormScore(formHome),
       formScoreAway: weightedFormScore(formAway),
+      lastMatchIsoHome,
+      lastMatchIsoAway,
       h2h,
       formationHome: lu?.homeTeam?.formation ?? null,
       formationAway: lu?.awayTeam?.formation ?? null,

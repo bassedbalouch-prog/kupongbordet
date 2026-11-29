@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { AlertStrip } from './components/AlertStrip'
 import { CouponDock } from './components/CouponDock'
 import { Landing } from './components/Landing'
 import { MatchCard } from './components/MatchCard'
@@ -7,10 +8,12 @@ import { ReducePanel } from './components/ReducePanel'
 import { ShapeControls } from './components/ShapeControls'
 import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
+import { buildAlerts } from './lib/alerts'
 import { learnCalibration, learnFromFinishedDraw } from './lib/learn'
 import { memoryForProduct, upsertMemory } from './lib/memory'
 import { weightsFromConviction } from './lib/reduce'
 import { applyShape, parseShape } from './lib/shape'
+import { tipRiskScore } from './lib/tips'
 import {
   getCoupon,
   isOnboarded,
@@ -60,7 +63,7 @@ export default function App() {
   const [intelState, setIntelState] = useState<
     'idle' | 'loading' | 'ready' | 'error'
   >('idle')
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [, setLoadError] = useState<string | null>(null)
   const [memory, setMemory] = useState(ensureMemory)
   const [outcomes, setOutcomes] = useState(loadOutcomes)
   const [expanded, setExpanded] = useState<number | null>(1)
@@ -71,6 +74,10 @@ export default function App() {
   const [halfText, setHalfText] = useState('')
   const [fullText, setFullText] = useState('')
   const [learnNotes, setLearnNotes] = useState<string[]>([])
+  const [shapeOpen, setShapeOpen] = useState(false)
+  const [autopilotFlash, setAutopilotFlash] = useState<string | null>(null)
+  const [autopilotBusy, setAutopilotBusy] = useState(false)
+  const [runAutopilotOnReady, setRunAutopilotOnReady] = useState(false)
 
   const draw: Draw =
     draws[product] ?? DRAWS.find((d) => d.product === product)!
@@ -230,6 +237,7 @@ export default function App() {
   function start() {
     setOnboarded()
     setView('tips')
+    setRunAutopilotOnReady(true)
   }
 
   function applyProposal() {
@@ -239,13 +247,57 @@ export default function App() {
       : buildFrame(draw.matches, usableMemory, bias)
     const next = nextDecisions.map((d) => d.frame)
     setFrame(next)
-    // Spelvikter AFTER tip frame — conviction (H2H/FotMob), not even/odds
     setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
     saveDraft({
       product: draw.product,
       drawNumber: draw.drawNumber,
       frame: next,
     })
+  }
+
+  /** One-tap: clear form → natural tips → conviction weights → draft. */
+  function runAutopilot() {
+    if (loadState === 'loading' || intelState === 'loading') {
+      setAutopilotFlash('Väntar på underlag…')
+      setRunAutopilotOnReady(true)
+      return
+    }
+    setAutopilotBusy(true)
+    setSpikeText('')
+    setHalfText('')
+    setFullText('')
+    const bias = hedgeBias.preferHedge ? hedgeBias : null
+    const nextDecisions = buildFrame(draw.matches, usableMemory, bias)
+    const next = nextDecisions.map((d) => d.frame)
+    setFrame(next)
+    const w = weightsFromConviction(draw.matches, next, nextDecisions)
+    setWeights(w)
+    const full = next.reduce((n, c) => n * Math.max(c.length, 1), 1)
+    const target = Math.min(250, Math.max(48, Math.floor(full * 0.08)))
+    setTargetRows(target)
+    saveDraft({
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      frame: next,
+    })
+    const summary = summarizeKinds(nextDecisions)
+    // Expand riskiest interesting match
+    let bestIdx = 0
+    let bestRisk = -1
+    nextDecisions.forEach((d, i) => {
+      const r = tipRiskScore(d, draw.matches[i])
+      if (r > bestRisk) {
+        bestRisk = r
+        bestIdx = i
+      }
+    })
+    setExpanded(draw.matches[bestIdx]?.nr ?? 1)
+    setAutopilotFlash(
+      `Kupong byggd: ${summary.spikar} spik · ${summary.halv} halv · ${summary.hel} hel · övertygelsevikter · ${target} rader`,
+    )
+    setAutopilotBusy(false)
+    setRunAutopilotOnReady(false)
+    window.setTimeout(() => setAutopilotFlash(null), 5000)
   }
 
   function applyShapeForm() {
@@ -295,11 +347,35 @@ export default function App() {
       const learned = learnFromFinishedDraw(d, mem)
       mem = learned.memory
       report.push(learned.report)
-      if (learned.report.outcomesRecorded) setOutcomes(learned.outcomes)
+      if (learned.report.outcomesRecorded || learned.report.memoryAdded) {
+        setOutcomes(learned.outcomes)
+      }
     }
     setMemory(mem)
     setLearnNotes(report.map((r) => r.message))
+    setAutopilotFlash(report.map((r) => r.message).join(' · '))
+    window.setTimeout(() => setAutopilotFlash(null), 5000)
   }
+
+  // Autopilot after landing CTA once live+intel ready
+  useEffect(() => {
+    if (!runAutopilotOnReady) return
+    if (loadState === 'loading' || intelState === 'loading') return
+    if (!draw.matches.length) return
+    runAutopilot()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runAutopilotOnReady, loadState, intelState, draw.product, draw.drawNumber])
+
+  const alerts = useMemo(
+    () =>
+      buildAlerts({
+        draw,
+        product,
+        intelState,
+        loadState,
+      }),
+    [draw, product, intelState, loadState],
+  )
 
   function save() {
     saveCoupon({
@@ -446,8 +522,18 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div>
-          <p className="eyebrow compact">Personlig tippare</p>
           <h1 className="brand-sm">Kupongbordet</h1>
+          <p className="eyebrow compact">
+            {draw.label}
+            {stateLabel ? ` · ${stateLabel}` : ''}
+            {draw.closeTime
+              ? ` · stopp ${new Date(draw.closeTime).toLocaleString('sv-SE', {
+                  weekday: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : ''}
+          </p>
         </div>
         <p className="top-disclaimer">18+</p>
       </header>
@@ -467,70 +553,19 @@ export default function App() {
         ))}
       </div>
 
-      <section className="draw-banner">
-        <h2>{draw.label}</h2>
-        <p>
-          {draw.closeTime
-            ? `Spelstopp ${new Date(draw.closeTime).toLocaleString('sv-SE', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}`
-            : 'Spelstopp saknas'}
-          {stateLabel ? ` · ${stateLabel}` : ''} · {usableMemory.length} i
-          minnet
-        </p>
-        {loadState === 'live' ? (
-          <p className="live-note">
-            Live från Svenska Spel · omgång {draw.drawNumber}
-            {draw.netSale
-              ? ` · omsättning ${Number(
-                  String(draw.netSale).replace(',', '.').replace(/\s/g, ''),
-                ).toLocaleString('sv-SE', { maximumFractionDigits: 0 })} kr`
-              : ''}
-            {intelState === 'loading'
-              ? ' · hämtar FotMob-underlag…'
-              : intelState === 'ready'
-                ? ' · FotMob-underlag inläst'
-                : intelState === 'error'
-                  ? ' · FotMob ej tillgängligt'
-                  : ''}
-          </p>
-        ) : loadState === 'loading' ? (
-          <p className="sample-note">Hämtar aktuell omgång…</p>
-        ) : (
-          <p className="sample-note">
-            Exempelomgång (seed)
-            {loadError ? ` — ${loadError}` : ''} — ingen live-inlämning
-          </p>
-        )}
-        <p className="sample-note">
-          Odds och folkstreck visas som info — styr inte tipset. Tips bygger
-          på H2H/minne och FotMob (skador/form), plus kupongform.
-          {hedgeBias.preferHedge
-            ? ' Facit säger: spikar har underpresterat — tipset garderar mer.'
-            : ''}
-        </p>
-        {learnNotes.length > 0 && (
-          <div className="learn-banner">
-            {learnNotes.map((n) => (
-              <p key={n}>{n}</p>
-            ))}
-            <button type="button" className="linkish" onClick={refreshLearn}>
-              Uppdatera facit-inlärning
-            </button>
-          </div>
-        )}
-        {learnNotes.length === 0 && (
-          <button type="button" className="linkish" onClick={refreshLearn}>
-            Läs in facit → minne & statistik
-          </button>
-        )}
-      </section>
+      <AlertStrip
+        alerts={alerts}
+        onLearn={refreshLearn}
+        onAutopilot={runAutopilot}
+      />
+
+      {learnNotes.length > 0 && (
+        <p className="learn-inline muted small">{learnNotes[0]}</p>
+      )}
 
       <ShapeControls
+        open={shapeOpen}
+        onToggle={() => setShapeOpen((o) => !o)}
         spikeText={spikeText}
         halfText={halfText}
         fullText={fullText}
@@ -566,7 +601,9 @@ export default function App() {
         rows={rows}
         memoryHits={kinds.memoryHits}
         saved={savedFlash || !!getCoupon(draw.product, draw.drawNumber)}
-        onApply={applyProposal}
+        autopilotBusy={autopilotBusy}
+        autopilotFlash={autopilotFlash}
+        onAutopilot={runAutopilot}
         onSave={save}
         onOpenMemory={() => setView('memory')}
         onOpenStats={() => setView('stats')}

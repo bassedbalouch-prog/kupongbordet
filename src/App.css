@@ -708,6 +708,102 @@ button {
   color: var(--muted);
 }
 
+.learn-inline {
+  margin: 0.35rem 1rem 0;
+}
+
+.alert-strip {
+  list-style: none;
+  margin: 0.65rem 1rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.alert-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.alert-card.tone-warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
+.alert-card.tone-ok {
+  border-color: color-mix(in srgb, var(--lime) 40%, var(--line));
+}
+
+.alert-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.alert-body {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.match-why {
+  margin: 0.55rem 0 0.25rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.why-label {
+  color: var(--lime);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  margin-right: 0.35rem;
+}
+
+.shape-box.compact {
+  margin: 0.55rem 1rem 0;
+  padding: 0.45rem 0.65rem;
+}
+
+.shape-toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  font-weight: 650;
+  padding: 0.25rem 0;
+}
+
+.dock-flash {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  color: var(--lime);
+  font-weight: 650;
+}
+
+.landing .brand {
+  animation: rise 0.7s ease-out both;
+}
+
+.landing .tagline {
+  animation: rise 0.8s ease-out 0.08s both;
+}
+
+.landing .cta-row {
+  animation: rise 0.85s ease-out 0.16s both;
+}
+
 .intel-form {
   margin: 0.35rem 0 0;
   font-size: 0.78rem;

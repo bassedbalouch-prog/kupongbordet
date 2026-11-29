@@ -1,3 +1,4 @@
+import { buildFootballContext } from './football'
 import { injuryLoad } from './fotmob'
 import type {
   FrameCell,
@@ -95,6 +96,15 @@ export function convictionScore(
   // Kind softens overconfidence on hedges
   if (decision?.kind === 'helgardering' && fav === sign) score -= 8
   if (decision?.kind === 'spik' && fav === sign) score += 20
+
+  const fb = buildFootballContext(match)
+  if (fb.lean === sign) score += 14
+  if (fb.restLean === sign) score += 8
+  if (fb.homeLean && sign === '1') score += 4
+  if (fb.rivalry || fb.leagueTier === 'cup') {
+    // flatten toward more even among selected — slightly reduce favorite bias
+    if (fav === sign) score -= 10
+  }
 
   return Math.max(1, score)
 }

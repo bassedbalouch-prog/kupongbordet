@@ -7,7 +7,9 @@ type Props = {
   rows: number
   memoryHits: number
   saved: boolean
-  onApply: () => void
+  autopilotBusy?: boolean
+  autopilotFlash?: string | null
+  onAutopilot: () => void
   onSave: () => void
   onOpenMemory: () => void
   onOpenStats: () => void
@@ -21,7 +23,9 @@ export function CouponDock({
   rows,
   memoryHits,
   saved,
-  onApply,
+  autopilotBusy,
+  autopilotFlash,
+  onAutopilot,
   onSave,
   onOpenMemory,
   onOpenStats,
@@ -29,31 +33,42 @@ export function CouponDock({
 }: Props) {
   return (
     <footer className="dock">
-      <div className="dock-stats">
-        <span>
-          {spikar} spik · {halv} halv · {hel} hel
-        </span>
-        <span>
-          {rows.toLocaleString('sv-SE')} rader · minne påverkade {memoryHits}
-        </span>
-      </div>
+      {autopilotFlash ? (
+        <p className="dock-flash" role="status">
+          {autopilotFlash}
+        </p>
+      ) : (
+        <div className="dock-stats">
+          <span>
+            {spikar} spik · {halv} halv · {hel} hel
+          </span>
+          <span>
+            {rows.toLocaleString('sv-SE')} rader · minne {memoryHits}
+          </span>
+        </div>
+      )}
       <div className="dock-actions">
-        <button type="button" className="btn-primary" onClick={onApply}>
-          Föreslå igen
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={onAutopilot}
+          disabled={autopilotBusy}
+        >
+          {autopilotBusy ? 'Bygger…' : 'Bygg kupong'}
         </button>
         <button type="button" className="btn-secondary" onClick={onSave}>
-          {saved ? 'Sparad ✓' : 'Spara kupong'}
+          {saved ? 'Sparad ✓' : 'Spara'}
         </button>
       </div>
       <div className="dock-links">
         <button type="button" className="linkish" onClick={onOpenReduce}>
-          Reducera fritt
+          Vikter
         </button>
         <button type="button" className="linkish" onClick={onOpenMemory}>
           Minne
         </button>
         <button type="button" className="linkish" onClick={onOpenStats}>
-          Träffstatistik
+          Statistik
         </button>
       </div>
     </footer>

@@ -38,6 +38,9 @@ export type MatchIntel = {
   /** Recent-weighted form score (wins−losses, recent heavier). */
   formScoreHome: number | null
   formScoreAway: number | null
+  /** ISO of most recent listed form match (for rest-day calc). */
+  lastMatchIsoHome: string | null
+  lastMatchIsoAway: string | null
   h2h: {
     ymd: string
     home: string

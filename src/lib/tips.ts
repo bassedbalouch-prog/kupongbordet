@@ -1,3 +1,4 @@
+import { buildFootballContext } from './football'
 import { injuryLoad } from './fotmob'
 import { lookupH2H } from './memory'
 import type {
@@ -123,6 +124,8 @@ function intelNotes(match: MatchRow): string[] {
       `FotMob H2H (orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
     )
   }
+  const fb = buildFootballContext(match)
+  for (const n of fb.notes) notes.push(n)
   return notes
 }
 
@@ -295,11 +298,11 @@ export function decideTip(
   const localH2H = lookupH2H(memory, match.home, match.away)
   const h2h = mergeH2H(localH2H, match.intel)
   const form = formLean(match)
+  const football = buildFootballContext(match)
 
   steps.push(
-    'Tips styrs av H2H/minne och FotMob (skador/form) — odds används inte i tippvalet (visas bara som info).',
+    'Tips styrs av H2H/minne och FotMob (skador/form/vila/liga) — odds används inte i tippvalet.',
   )
-  steps.push('Folkstreck visas bara som info och styr inte tipset.')
 
   if (bias?.preferHedge && bias.spikeHitRate != null) {
     steps.push(
@@ -308,6 +311,7 @@ export function decideTip(
   }
 
   if (form.note) steps.push(form.note)
+  for (const n of football.notes.slice(0, 3)) steps.push(n)
 
   if (h2h.meetings === 0) {
     steps.push('Inga H2H-möten (minne/FotMob) för dessa lag.')
@@ -334,10 +338,15 @@ export function decideTip(
     steps.push(
       `Ankare från form (FotMob): ${anchor} (gap ${form.gap.toFixed(1)}).`,
     )
-  } else {
-    anchor = '1'
+  } else if (football.lean) {
+    anchor = football.lean
     steps.push(
-      'Inget tydligt H2H- eller formankare — utgår från hemma (1) och garderar brett.',
+      `Ankare från fotbollskontext (streak/vila/hemma): ${anchor}.`,
+    )
+  } else {
+    anchor = football.homeLean ? '1' : '1'
+    steps.push(
+      'Inget tydligt H2H-/formankare — mjuk hemmafördel och bred gardering.',
     )
   }
 
@@ -376,6 +385,16 @@ export function decideTip(
     (form.homeScore != null &&
       form.awayScore != null &&
       Math.abs(form.homeScore - form.awayScore) < 1.5)
+  const footballChaos = football.rivalry || football.leagueTier === 'cup'
+  const streakAgainst =
+    (anchor === '1' &&
+      football.streakHome.kind === 'L' &&
+      football.streakHome.length >= 3) ||
+    (anchor === '2' &&
+      football.streakAway.kind === 'L' &&
+      football.streakAway.length >= 3)
+  const restAgainst =
+    football.restLean != null && football.restLean !== anchor
 
   const riskFlags = [
     injuryRisk,
@@ -384,6 +403,9 @@ export function decideTip(
     h2hMixed,
     formUncertain && !h2hSolid,
     !!(bias?.preferHedge),
+    footballChaos,
+    streakAgainst,
+    restAgainst,
   ].filter(Boolean).length
 
   let frame: FrameCell
@@ -395,6 +417,8 @@ export function decideTip(
     !injuryRisk &&
     !formAgainst &&
     !h2hMixed &&
+    !footballChaos &&
+    !streakAgainst &&
     !bias?.preferHedge &&
     riskFlags === 0
 
@@ -402,19 +426,26 @@ export function decideTip(
     frame = [anchor]
     kind = 'spik'
     steps.push(
-      `Spik ${anchor}: H2H dominant + stark form, utan skadebelastning. (Odds påverkar inte.)`,
+      `Spik ${anchor}: H2H + form håller, utan derby/cup/skaderisk.`,
     )
   } else if (
     injuryHeavy ||
+    footballChaos ||
     riskFlags >= 3 ||
     (h2hThin && formUncertain) ||
     (h2hMixed && injuryRisk)
   ) {
     frame = ['1', 'X', '2']
     kind = 'helgardering'
-    const why = injuryHeavy
-      ? `tung frånvarobelastning (${inj.weight}) på ankaret`
-      : `${riskFlags} risksignaler`
+    const why = footballChaos
+      ? football.rivalry
+        ? 'derby/rival-H2H'
+        : 'cupkontext'
+      : injuryHeavy
+        ? `tung frånvarobelastning (${inj.weight}) på ankaret`
+        : streakAgainst
+          ? 'negativ formstreak på ankaret'
+          : `${riskFlags} risksignaler`
     steps.push(`Osäkerhet — ${why} → helgardering 1X2.`)
     if (h2h.meetings > 0 && memoryInfluence === 'none') {
       memoryInfluence = 'weak'
