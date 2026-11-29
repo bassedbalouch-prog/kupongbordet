@@ -53,9 +53,25 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    proxy: {
+      '/api/svs': {
+        target: 'https://api.spela.svenskaspel.se',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/svs/, ''),
+      },
+    },
   },
   preview: {
     host: '127.0.0.1',
     port: 4173,
+    proxy: {
+      '/api/svs': {
+        target: 'https://api.spela.svenskaspel.se',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/svs/, ''),
+      },
+    },
   },
 })

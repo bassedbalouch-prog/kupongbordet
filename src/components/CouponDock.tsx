@@ -11,6 +11,7 @@ type Props = {
   onSave: () => void
   onOpenMemory: () => void
   onOpenStats: () => void
+  onOpenReduce: () => void
 }
 
 export function CouponDock({
@@ -24,6 +25,7 @@ export function CouponDock({
   onSave,
   onOpenMemory,
   onOpenStats,
+  onOpenReduce,
 }: Props) {
   return (
     <footer className="dock">
@@ -44,6 +46,9 @@ export function CouponDock({
         </button>
       </div>
       <div className="dock-links">
+        <button type="button" className="linkish" onClick={onOpenReduce}>
+          Reducera fritt
+        </button>
         <button type="button" className="linkish" onClick={onOpenMemory}>
           Minne
         </button>

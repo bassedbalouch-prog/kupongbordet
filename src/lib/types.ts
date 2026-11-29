@@ -40,7 +40,13 @@ export type Draw = {
   label: string
   closeTime: string
   matches: MatchRow[]
+  drawState?: string
+  netSale?: string
+  source?: 'live' | 'sample'
 }
+
+/** Spelvikter per match: 1/X/2 sum = 100 (Svenska Spel reducera fritt). */
+export type WeightRow = Record<Sign, number>
 
 export type TipDecision = {
   frame: FrameCell

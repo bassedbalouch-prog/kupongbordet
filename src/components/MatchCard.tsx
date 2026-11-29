@@ -42,6 +42,12 @@ export function MatchCard({
           <h3 className="match-teams">
             {match.home} – {match.away}
           </h3>
+          {match.score && (
+            <p className="match-meta">
+              {match.status === 'finished' ? 'Slut' : 'Ställning'} {match.score}
+              {match.result ? ` · tecken ${match.result}` : ''}
+            </p>
+          )}
         </div>
         <div className="match-badges">
           <span className={`badge kind-${decision.kind}`}>

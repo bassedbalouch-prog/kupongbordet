@@ -3,12 +3,15 @@ import { CouponDock } from './components/CouponDock'
 import { Landing } from './components/Landing'
 import { MatchCard } from './components/MatchCard'
 import { MemoryView } from './components/MemoryView'
+import { ReducePanel } from './components/ReducePanel'
 import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
 import { memoryForProduct, upsertMemory } from './lib/memory'
+import { weightsFromOdds } from './lib/reduce'
 import {
   getCoupon,
   isOnboarded,
+  loadDraft,
   loadMemory,
   loadOutcomes,
   recordOutcomes,
@@ -16,19 +19,21 @@ import {
   saveDraft,
   saveMemory,
   setOnboarded,
-  loadDraft,
 } from './lib/storage'
+import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
 import { buildFrame, rowCount, summarizeKinds } from './lib/tips'
 import type {
+  Draw,
   FrameCell,
   OutcomeStat,
   Product,
   Sign,
   TipDecision,
+  WeightRow,
 } from './lib/types'
 import './App.css'
 
-type View = 'landing' | 'tips' | 'memory' | 'stats'
+type View = 'landing' | 'tips' | 'memory' | 'stats' | 'reduce'
 
 function ensureMemory(): ReturnType<typeof loadMemory> {
   const existing = loadMemory()
@@ -43,12 +48,21 @@ export default function App() {
     isOnboarded() ? 'tips' : 'landing',
   )
   const [product, setProduct] = useState<Product>('europatipset')
+  const [draws, setDraws] = useState<Partial<Record<Product, Draw>>>({})
+  const [loadState, setLoadState] = useState<'loading' | 'live' | 'sample'>(
+    'loading',
+  )
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [memory, setMemory] = useState(ensureMemory)
   const [outcomes, setOutcomes] = useState(loadOutcomes)
   const [expanded, setExpanded] = useState<number | null>(1)
   const [savedFlash, setSavedFlash] = useState(false)
+  const [weights, setWeights] = useState<WeightRow[]>([])
+  const [targetRows, setTargetRows] = useState(250)
 
-  const draw = DRAWS.find((d) => d.product === product)!
+  const draw: Draw =
+    draws[product] ?? DRAWS.find((d) => d.product === product)!
+
   const usableMemory = useMemo(
     () => memoryForProduct(memory, draw.product, draw.drawNumber),
     [memory, draw.product, draw.drawNumber],
@@ -63,9 +77,50 @@ export default function App() {
     decisions.map((d) => d.frame),
   )
 
-  // Rebuild frame when product/memory decisions change
   useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setLoadState('loading')
+      setLoadError(null)
+      try {
+        const [euro, stryk, memE, memS] = await Promise.all([
+          fetchLatestDraw('europatipset'),
+          fetchLatestDraw('stryktipset'),
+          fetchResultMemory('europatipset'),
+          fetchResultMemory('stryktipset'),
+        ])
+        if (cancelled) return
+        setDraws({ europatipset: euro, stryktipset: stryk })
+        const merged = upsertMemory(
+          upsertMemory(loadMemory(), [...memE, ...memS]),
+          SEED_MEMORY,
+        )
+        saveMemory(merged)
+        setMemory(merged)
+        setLoadState('live')
+      } catch (err) {
+        if (cancelled) return
+        setLoadError(err instanceof Error ? err.message : String(err))
+        setDraws({
+          europatipset: DRAWS.find((d) => d.product === 'europatipset'),
+          stryktipset: DRAWS.find((d) => d.product === 'stryktipset'),
+        })
+        setLoadState('sample')
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Rebuild frame when draw identity changes
+  useEffect(() => {
+    if (!draw.matches.length) return
     const draft = loadDraft()
+    const nextDecisions = buildFrame(
+      draw.matches,
+      memoryForProduct(memory, draw.product, draw.drawNumber),
+    )
     if (
       draft &&
       draft.product === draw.product &&
@@ -73,23 +128,31 @@ export default function App() {
       draft.frame.length === draw.matches.length
     ) {
       setFrame(draft.frame)
+      setWeights(weightsFromOdds(draw.matches, draft.frame))
     } else {
-      setFrame(decisions.map((d) => d.frame))
+      const fr = nextDecisions.map((d) => d.frame)
+      setFrame(fr)
+      setWeights(weightsFromOdds(draw.matches, fr))
     }
+    const full = nextDecisions.reduce(
+      (n, d) => n * Math.max(d.frame.length, 1),
+      1,
+    )
+    setTargetRows(Math.min(250, full))
     setExpanded(1)
-  }, [draw.product, draw.drawNumber]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draw.product, draw.drawNumber, draw.matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const kinds = summarizeKinds(
-    decisions.map((d, i) => ({
-      ...d,
-      frame: frame[i] ?? d.frame,
-      kind:
-        (frame[i]?.length ?? 1) === 1
-          ? 'spik'
-          : (frame[i]?.length ?? 3) === 2
-            ? 'halvgardering'
-            : 'helgardering',
-    })) as TipDecision[],
+    decisions.map((d, i) => {
+      const cell = frame[i] ?? d.frame
+      const len = cell.length
+      return {
+        ...d,
+        frame: cell,
+        kind:
+          len === 1 ? 'spik' : len === 2 ? 'halvgardering' : 'helgardering',
+      }
+    }) as TipDecision[],
   )
 
   const rows = rowCount(frame)
@@ -102,6 +165,7 @@ export default function App() {
   function applyProposal() {
     const next = decisions.map((d) => d.frame)
     setFrame(next)
+    setWeights(weightsFromOdds(draw.matches, next))
     saveDraft({
       product: draw.product,
       drawNumber: draw.drawNumber,
@@ -127,6 +191,7 @@ export default function App() {
         drawNumber: draw.drawNumber,
         frame: next,
       })
+      setWeights(weightsFromOdds(draw.matches, next))
       return next
     })
   }
@@ -146,14 +211,9 @@ export default function App() {
   function demoFillOutcomes() {
     const coupon = getCoupon(draw.product, draw.drawNumber)
     const usedFrame = coupon?.frame ?? frame
-    // Deterministic demo facit: some hits, some misses (not always 100 %).
     const demoResults: Sign[] = draw.matches.map((m, i) => {
-      if (m.home === 'Arsenal' && m.away === 'Manchester City') return '2'
-      if (m.home === 'AIK' && m.away === 'Djurgården') return '1'
-      if (m.home === 'Malmö FF' && m.away === 'Hammarby') return 'X'
-      if (m.home === 'Bayern München' && m.away === 'Dortmund') return '1'
-      if (m.home === 'Liverpool' && m.away === 'Chelsea') return 'X'
-      if (m.home === 'Real Madrid' && m.away === 'Sevilla') return '1'
+      if (m.result) return m.result
+      if (m.home.includes('Arsenal') && m.away.includes('City')) return '2'
       const cycle: Sign[] = ['1', 'X', '2']
       return cycle[i % 3]
     })
@@ -178,30 +238,29 @@ export default function App() {
       }
     })
 
-    // Also append finished matches into memory
     const rowsMem = draw.matches.map((m, i) => ({
       id: `${draw.product}-${draw.drawNumber}-${m.nr}`,
       product: draw.product,
       drawNumber: draw.drawNumber,
-      ymd: '2026-12-06',
+      ymd: (draw.closeTime || '').slice(0, 10) || '2026-12-06',
       home: m.home,
       away: m.away,
       folkSign: (Object.entries(m.folkPct).sort(
         (a, b) => b[1] - a[1],
-      )[0][0] ?? '1') as Sign,
+      )[0]?.[0] ?? '1') as Sign,
       folkPct: m.folkPct,
       result: demoResults[i],
       score:
-        demoResults[i] === 'X'
+        m.score ??
+        (demoResults[i] === 'X'
           ? '1–1'
           : demoResults[i] === '1'
             ? '2–0'
-            : '0–2',
+            : '0–2'),
     }))
     const merged = upsertMemory(memory, rowsMem)
     saveMemory(merged)
     setMemory(merged)
-
     recordOutcomes(stats)
     setOutcomes(loadOutcomes())
     saveCoupon({
@@ -216,9 +275,9 @@ export default function App() {
 
   const influenced = decisions
     .map((d, i) => ({
-      nr: draw.matches[i].nr,
-      home: draw.matches[i].home,
-      away: draw.matches[i].away,
+      nr: draw.matches[i]?.nr ?? i + 1,
+      home: draw.matches[i]?.home ?? '',
+      away: draw.matches[i]?.away ?? '',
       decision: d,
     }))
     .filter(
@@ -251,6 +310,31 @@ export default function App() {
     )
   }
 
+  if (view === 'reduce') {
+    return (
+      <ReducePanel
+        matches={draw.matches}
+        frame={frame}
+        weights={weights}
+        targetRows={targetRows}
+        onWeights={setWeights}
+        onTargetRows={setTargetRows}
+        onClose={() => setView('tips')}
+      />
+    )
+  }
+
+  const stateLabel =
+    draw.drawState === 'Open'
+      ? 'öppen'
+      : draw.drawState === 'Closed'
+        ? 'stängd'
+        : draw.drawState === 'Finalized'
+          ? 'färdig'
+          : loadState === 'loading'
+            ? 'hämtar…'
+            : ''
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -262,16 +346,16 @@ export default function App() {
       </header>
 
       <div className="product-switch" role="tablist">
-        {DRAWS.map((d) => (
+        {(['europatipset', 'stryktipset'] as Product[]).map((p) => (
           <button
-            key={d.product}
+            key={p}
             type="button"
             role="tab"
-            aria-selected={product === d.product}
-            className={product === d.product ? 'on' : ''}
-            onClick={() => setProduct(d.product)}
+            aria-selected={product === p}
+            className={product === p ? 'on' : ''}
+            onClick={() => setProduct(p)}
           >
-            {d.product === 'stryktipset' ? 'Stryktipset' : 'Europatipset'}
+            {p === 'stryktipset' ? 'Stryktipset' : 'Europatipset'}
           </button>
         ))}
       </div>
@@ -279,25 +363,40 @@ export default function App() {
       <section className="draw-banner">
         <h2>{draw.label}</h2>
         <p>
-          Spelstopp {new Date(draw.closeTime).toLocaleString('sv-SE', {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}{' '}
-          · {usableMemory.length} matcher i minnet
+          {draw.closeTime
+            ? `Spelstopp ${new Date(draw.closeTime).toLocaleString('sv-SE', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}`
+            : 'Spelstopp saknas'}
+          {stateLabel ? ` · ${stateLabel}` : ''} · {usableMemory.length} i
+          minnet
         </p>
-        <p className="sample-note">Exempelomgång (seed) — ingen live-inlämning</p>
+        {loadState === 'live' ? (
+          <p className="live-note">
+            Live från Svenska Spel · omgång {draw.drawNumber}
+            {draw.netSale ? ` · omsättning ${draw.netSale} kr` : ''}
+          </p>
+        ) : loadState === 'loading' ? (
+          <p className="sample-note">Hämtar aktuell omgång…</p>
+        ) : (
+          <p className="sample-note">
+            Exempelomgång (seed)
+            {loadError ? ` — ${loadError}` : ''} — ingen live-inlämning
+          </p>
+        )}
       </section>
 
       <main className="match-list">
         {draw.matches.map((m, i) => (
           <MatchCard
-            key={`${draw.product}-${m.nr}`}
+            key={`${draw.product}-${draw.drawNumber}-${m.nr}`}
             match={m}
             decision={decisions[i]}
-            frame={frame[i] ?? decisions[i].frame}
+            frame={frame[i] ?? decisions[i]?.frame ?? ['1', 'X', '2']}
             expanded={expanded === m.nr}
             onToggle={() =>
               setExpanded((cur) => (cur === m.nr ? null : m.nr))
@@ -318,6 +417,7 @@ export default function App() {
         onSave={save}
         onOpenMemory={() => setView('memory')}
         onOpenStats={() => setView('stats')}
+        onOpenReduce={() => setView('reduce')}
       />
     </div>
   )
