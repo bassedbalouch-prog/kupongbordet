@@ -1,3 +1,4 @@
+import { injuryLoad } from './fotmob'
 import type {
   FrameCell,
   MatchRow,
@@ -40,43 +41,17 @@ export function allocate100(parts: number[]): number[] {
   return out
 }
 
-function seriousInjury(detail: string): boolean {
-  const d = detail.toLowerCase()
-  if (/international|landskamp|call[- ]?up/.test(d)) return false
-  if (/doubtful|osäker|questionable/.test(d) && !/skada|injury|suspend/.test(d))
-    return false
-  return (
-    /skada|injury|suspend|avstäng|banned|out for|out until|red card|rött/.test(
-      d,
-    ) || d === 'otillgänglig'
-  )
-}
-
-function injuryCountOnSign(match: MatchRow, sign: Sign): number {
-  if (sign === 'X' || !match.intel?.injuries?.length) return 0
-  const team = sign === '1' ? match.home : match.away
-  return match.intel.injuries.filter((i) => {
-    const same =
-      i.team.toLowerCase().includes(team.toLowerCase().slice(0, 6)) ||
-      team.toLowerCase().includes(i.team.toLowerCase().slice(0, 6))
-    return same && seriousInjury(i.detail)
-  }).length
-}
-
-function formWins(form: string[]): number {
-  return form.filter((r) => r === 'W').length
-}
-
-function formLosses(form: string[]): number {
-  return form.filter((r) => r === 'L').length
-}
-
 function formScoreForSign(match: MatchRow, sign: Sign): number {
   const intel = match.intel
   if (!intel || sign === 'X') return 0
+  const scored =
+    sign === '1' ? intel.formScoreHome : intel.formScoreAway
+  if (scored != null) return scored
   const form = sign === '1' ? intel.formHome : intel.formAway
   if (form.length < 3) return 0
-  return formWins(form) - formLosses(form)
+  return (
+    form.filter((r) => r === 'W').length - form.filter((r) => r === 'L').length
+  )
 }
 
 /**
@@ -103,8 +78,9 @@ export function convictionScore(
   if (sign === '1' || sign === '2') {
     const fs = formScoreForSign(match, sign)
     score += Math.max(-12, Math.min(24, fs * 8))
-    const inj = injuryCountOnSign(match, sign)
-    score -= Math.min(30, inj * 12)
+    const side = sign === '1' ? 'home' : 'away'
+    const inj = injuryLoad(match.intel, side)
+    score -= Math.min(36, inj.weight * 8)
   } else {
     // X: mild boost when form is even / no dominant H2H
     const hs = formScoreForSign(match, '1')

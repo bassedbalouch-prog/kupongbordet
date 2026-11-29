@@ -7,6 +7,7 @@ import { ReducePanel } from './components/ReducePanel'
 import { ShapeControls } from './components/ShapeControls'
 import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
+import { learnCalibration, learnFromFinishedDraw } from './lib/learn'
 import { memoryForProduct, upsertMemory } from './lib/memory'
 import { weightsFromConviction } from './lib/reduce'
 import { applyShape, parseShape } from './lib/shape'
@@ -25,6 +26,7 @@ import {
 import { attachIntel } from './lib/fotmob'
 import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
 import { buildFrame, rowCount, summarizeKinds } from './lib/tips'
+import type { LearnReport } from './lib/learn'
 import type {
   Draw,
   FrameCell,
@@ -68,6 +70,7 @@ export default function App() {
   const [spikeText, setSpikeText] = useState('')
   const [halfText, setHalfText] = useState('')
   const [fullText, setFullText] = useState('')
+  const [learnNotes, setLearnNotes] = useState<string[]>([])
 
   const draw: Draw =
     draws[product] ?? DRAWS.find((d) => d.product === product)!
@@ -77,17 +80,20 @@ export default function App() {
     [memory, draw.product, draw.drawNumber],
   )
 
+  const hedgeBias = useMemo(() => learnCalibration(outcomes), [outcomes])
+
   const shapeParsed = useMemo(
     () => parseShape(spikeText, halfText, fullText),
     [spikeText, halfText, fullText],
   )
 
   const decisions = useMemo(() => {
+    const bias = hedgeBias.preferHedge ? hedgeBias : null
     if (shapeParsed.shape) {
-      return applyShape(draw.matches, usableMemory, shapeParsed.shape)
+      return applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
     }
-    return buildFrame(draw.matches, usableMemory)
-  }, [draw, usableMemory, shapeParsed.shape])
+    return buildFrame(draw.matches, usableMemory, bias)
+  }, [draw, usableMemory, shapeParsed.shape, hedgeBias])
 
   const [frame, setFrame] = useState<FrameCell[]>(() =>
     decisions.map((d) => d.frame),
@@ -107,13 +113,26 @@ export default function App() {
         ])
         if (cancelled) return
         setDraws({ europatipset: euro, stryktipset: stryk })
-        const merged = upsertMemory(
+        let merged = upsertMemory(
           upsertMemory(loadMemory(), [...memE, ...memS]),
           SEED_MEMORY,
         )
         saveMemory(merged)
         setMemory(merged)
         setLoadState('live')
+
+        // Auto-learn facit from current draws when enough results exist
+        const notes: string[] = []
+        for (const d of [euro, stryk]) {
+          const learned = learnFromFinishedDraw(d, merged)
+          merged = learned.memory
+          if (!learned.report.alreadyLearned && learned.report.memoryAdded > 0) {
+            notes.push(learned.report.message)
+            setOutcomes(learned.outcomes)
+          }
+        }
+        setMemory(merged)
+        if (notes.length) setLearnNotes(notes)
 
         // Enrich with FotMob injuries / form / H2H (public source; never invent)
         setIntelState('loading')
@@ -123,11 +142,23 @@ export default function App() {
             attachIntel(stryk.matches),
           ])
           if (cancelled) return
-          setDraws({
-            europatipset: { ...euro, matches: euroI },
-            stryktipset: { ...stryk, matches: strykI },
-          })
+          const euroD = { ...euro, matches: euroI }
+          const strykD = { ...stryk, matches: strykI }
+          setDraws({ europatipset: euroD, stryktipset: strykD })
           setIntelState('ready')
+
+          // Re-learn after intel attach if draw already had facit (idempotent)
+          let mem2 = loadMemory()
+          for (const d of [euroD, strykD]) {
+            const learned = learnFromFinishedDraw(d, mem2)
+            mem2 = learned.memory
+            if (!learned.report.alreadyLearned && learned.report.memoryAdded > 0) {
+              notes.push(learned.report.message)
+              setOutcomes(learned.outcomes)
+            }
+          }
+          setMemory(mem2)
+          if (notes.length) setLearnNotes(notes)
         } catch {
           if (!cancelled) setIntelState('error')
         }
@@ -150,9 +181,10 @@ export default function App() {
   // Rebuild frame when draw identity, intel, or shape counts change
   useEffect(() => {
     if (!draw.matches.length) return
+    const bias = hedgeBias.preferHedge ? hedgeBias : null
     const nextDecisions = shapeParsed.shape
-      ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
-      : buildFrame(draw.matches, usableMemory)
+      ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
+      : buildFrame(draw.matches, usableMemory, bias)
 
     const draft = loadDraft()
     const useDraft =
@@ -177,6 +209,7 @@ export default function App() {
     draw.matches.length,
     intelState,
     shapeParsed.shape,
+    hedgeBias.preferHedge,
   ]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const kinds = summarizeKinds(
@@ -200,9 +233,10 @@ export default function App() {
   }
 
   function applyProposal() {
+    const bias = hedgeBias.preferHedge ? hedgeBias : null
     const nextDecisions = shapeParsed.shape
-      ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
-      : buildFrame(draw.matches, usableMemory)
+      ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
+      : buildFrame(draw.matches, usableMemory, bias)
     const next = nextDecisions.map((d) => d.frame)
     setFrame(next)
     // Spelvikter AFTER tip frame — conviction (H2H/FotMob), not even/odds
@@ -243,12 +277,28 @@ export default function App() {
         drawNumber: draw.drawNumber,
         frame: next,
       })
+      const bias = hedgeBias.preferHedge ? hedgeBias : null
       const nextDecisions = shapeParsed.shape
-        ? applyShape(draw.matches, usableMemory, shapeParsed.shape)
-        : buildFrame(draw.matches, usableMemory)
+        ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
+        : buildFrame(draw.matches, usableMemory, bias)
       setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
       return next
     })
+  }
+
+  function refreshLearn() {
+    const report: LearnReport[] = []
+    let mem = memory
+    for (const p of ['europatipset', 'stryktipset'] as Product[]) {
+      const d = draws[p]
+      if (!d) continue
+      const learned = learnFromFinishedDraw(d, mem)
+      mem = learned.memory
+      report.push(learned.report)
+      if (learned.report.outcomesRecorded) setOutcomes(learned.outcomes)
+    }
+    setMemory(mem)
+    setLearnNotes(report.map((r) => r.message))
   }
 
   function save() {
@@ -290,6 +340,7 @@ export default function App() {
         result,
         hit: tipped.includes(result),
         recordedAt: new Date().toISOString(),
+        source: 'demo',
       }
     })
 
@@ -458,7 +509,25 @@ export default function App() {
         <p className="sample-note">
           Odds och folkstreck visas som info — styr inte tipset. Tips bygger
           på H2H/minne och FotMob (skador/form), plus kupongform.
+          {hedgeBias.preferHedge
+            ? ' Facit säger: spikar har underpresterat — tipset garderar mer.'
+            : ''}
         </p>
+        {learnNotes.length > 0 && (
+          <div className="learn-banner">
+            {learnNotes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+            <button type="button" className="linkish" onClick={refreshLearn}>
+              Uppdatera facit-inlärning
+            </button>
+          </div>
+        )}
+        {learnNotes.length === 0 && (
+          <button type="button" className="linkish" onClick={refreshLearn}>
+            Läs in facit → minne & statistik
+          </button>
+        )}
       </section>
 
       <ShapeControls

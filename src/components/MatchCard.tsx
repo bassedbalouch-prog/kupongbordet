@@ -56,8 +56,11 @@ export function MatchCard({
             {KIND_LABEL[decision.kind]}
           </span>
           {mem && <span className="badge mem">{mem}</span>}
-          {intel?.injuries?.length ? (
+          {intel?.fotmobMatchId ? (
             <span className="badge intel">FotMob-underlag</span>
+          ) : null}
+          {intel?.injuries?.some((i) => i.severity === 'out') ? (
+            <span className="badge intel">Skador</span>
           ) : null}
         </div>
       </header>
@@ -123,7 +126,16 @@ export function MatchCard({
                   {intel.injuries.map((i) => (
                     <li key={`${i.team}-${i.name}`}>
                       <span>{i.name}</span>
-                      <span className="muted">{i.team}</span>
+                      <span className="muted">
+                        {i.team}
+                        {i.severity === 'out'
+                          ? ' · lång'
+                          : i.severity === 'doubt'
+                            ? ' · osäker'
+                            : i.severity === 'duty'
+                              ? ' · landskamp'
+                              : ''}
+                      </span>
                       <span>{i.detail}</span>
                     </li>
                   ))}

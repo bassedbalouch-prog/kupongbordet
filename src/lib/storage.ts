@@ -6,6 +6,7 @@ const KEYS = {
   outcomes: 'kb2:utfall:v1',
   draft: 'kb2:draft:v1',
   onboarded: 'kb2:onboarded:v1',
+  learned: 'kb2:learned:v1',
 } as const
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -88,17 +89,41 @@ export function setOnboarded() {
   localStorage.setItem(KEYS.onboarded, '1')
 }
 
+export function loadLearnedDraws(): string[] {
+  return readJSON<string[]>(KEYS.learned, [])
+}
+
+export function markDrawLearned(key: string) {
+  const all = loadLearnedDraws()
+  if (!all.includes(key)) {
+    all.push(key)
+    writeJSON(KEYS.learned, all.slice(-80))
+  }
+}
+
 export function accuracySummary(outcomes: OutcomeStat[]) {
-  const total = outcomes.length
-  const hits = outcomes.filter((o) => o.hit).length
+  const real = outcomes.filter((o) => o.source !== 'demo')
+  const use = real.length ? real : outcomes
+  const total = use.length
+  const hits = use.filter((o) => o.hit).length
   const byKind = {
     spik: { n: 0, hits: 0 },
     halvgardering: { n: 0, hits: 0 },
     helgardering: { n: 0, hits: 0 },
   }
-  for (const o of outcomes) {
+  for (const o of use) {
     byKind[o.kind].n += 1
     if (o.hit) byKind[o.kind].hits += 1
   }
-  return { total, hits, pct: total ? (hits / total) * 100 : 0, byKind }
+  const autoRounds = new Set(
+    outcomes.filter((o) => o.source === 'auto').map((o) => `${o.product}:${o.drawNumber}`),
+  ).size
+  return {
+    total,
+    hits,
+    pct: total ? (hits / total) * 100 : 0,
+    byKind,
+    autoRounds,
+    demoOnly: real.length === 0 && outcomes.length > 0,
+  }
 }

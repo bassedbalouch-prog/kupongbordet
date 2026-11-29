@@ -216,7 +216,7 @@ export async function fetchResultMemory(
   if (!result?.events?.length) return []
   const ymd = (result.regCloseTime ?? '').slice(0, 10) || '1970-01-01'
 
-  return result.events.map((e) => {
+  const fromResult = result.events.map((e) => {
     const home =
       e.participants?.find((p) => p.type === 'home')?.name ??
       e.eventDescription?.split(' - ')[0]?.trim() ??
@@ -245,4 +245,38 @@ export async function fetchResultMemory(
       score,
     } satisfies MemoryMatch
   })
+
+  // Peek 1–2 older finalized draws for richer H2H memory
+  const extra: MemoryMatch[] = []
+  const base = result.drawNumber
+  for (let n = base - 1; n >= base - 2 && n > 0; n--) {
+    try {
+      const payload2 = await fetchJson<{ draw?: SvsDraw | null }>(
+        `/draw/1/${product}/draws/${n}`,
+      )
+      const draw = payload2.draw
+      if (!draw?.drawEvents?.length) continue
+      if (draw.drawState !== 'Finalized' && draw.drawState !== 'Closed') continue
+      const mapped = mapSvsDraw(product, draw)
+      for (const m of mapped.matches) {
+        if (m.result !== '1' && m.result !== 'X' && m.result !== '2') continue
+        extra.push({
+          id: `${product}-${mapped.drawNumber}-${m.nr}`,
+          product,
+          drawNumber: mapped.drawNumber,
+          ymd: (mapped.closeTime || '').slice(0, 10) || ymd,
+          home: m.home,
+          away: m.away,
+          folkSign: null,
+          folkPct: {},
+          result: m.result,
+          score: m.score,
+        })
+      }
+    } catch {
+      /* skip */
+    }
+  }
+
+  return [...fromResult, ...extra]
 }

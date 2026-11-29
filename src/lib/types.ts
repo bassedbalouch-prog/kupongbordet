@@ -21,12 +21,23 @@ export type MatchOdds = {
   '2': number | null
 }
 
+export type InjurySeverity = 'out' | 'doubt' | 'minor' | 'duty'
+
 export type MatchIntel = {
   source: string
   sourceNote: string
-  injuries: { team: string; name: string; detail: string }[]
+  injuries: {
+    team: string
+    name: string
+    detail: string
+    severity: InjurySeverity
+    side: 'home' | 'away'
+  }[]
   formHome: string[]
   formAway: string[]
+  /** Recent-weighted form score (wins−losses, recent heavier). */
+  formScoreHome: number | null
+  formScoreAway: number | null
   h2h: {
     ymd: string
     home: string
@@ -108,4 +119,6 @@ export type OutcomeStat = {
   result: Sign
   hit: boolean
   recordedAt: string
+  /** auto = facit-inlärning; demo = manuell simulering */
+  source?: 'auto' | 'demo' | 'manual'
 }

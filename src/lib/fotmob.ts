@@ -1,5 +1,5 @@
-import { flipSign, normalizeTeam } from './normalize'
-import type { MatchIntel, MatchRow, Sign } from './types'
+import { flipSign, teamsMatch } from './normalize'
+import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 const PROXY = '/api/fotmob'
 
@@ -7,7 +7,6 @@ function ymdFromKickoff(iso?: string): string | null {
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
-  // FotMob dates are local-ish; use Europe/Stockholm calendar day
   const parts = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm',
     year: 'numeric',
@@ -21,11 +20,15 @@ function ymdFromKickoff(iso?: string): string | null {
   return `${y}${m}${day}`
 }
 
-function nameHit(a: string, b: string): boolean {
-  const na = normalizeTeam(a)
-  const nb = normalizeTeam(b)
-  if (!na || !nb) return false
-  return na === nb || na.includes(nb) || nb.includes(na)
+function shiftYmd(ymd: string, days: number): string {
+  const y = Number(ymd.slice(0, 4))
+  const m = Number(ymd.slice(4, 6)) - 1
+  const d = Number(ymd.slice(6, 8))
+  const dt = new Date(Date.UTC(y, m, d + days))
+  const yy = dt.getUTCFullYear()
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(dt.getUTCDate()).padStart(2, '0')
+  return `${yy}${mm}${dd}`
 }
 
 type FmMatch = {
@@ -51,9 +54,9 @@ function orientResult(
   awayScore: number,
 ): Sign {
   const sameWay =
-    nameHit(homeName, wantHome) && nameHit(awayName, wantAway)
+    teamsMatch(homeName, wantHome) && teamsMatch(awayName, wantAway)
   const flipped =
-    nameHit(homeName, wantAway) && nameHit(awayName, wantHome)
+    teamsMatch(homeName, wantAway) && teamsMatch(awayName, wantHome)
   const raw: Sign =
     homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'X'
   if (sameWay) return raw
@@ -61,44 +64,103 @@ function orientResult(
   return raw
 }
 
+export function classifySeverity(
+  type: string | undefined,
+  expectedReturn: string | undefined,
+): InjurySeverity {
+  const t = (type ?? '').toLowerCase()
+  const er = (expectedReturn ?? '').toLowerCase()
+  if (t.includes('international') || t === 'internationalduty') return 'duty'
+  if (/doubtful|osäker|questionable|late fitness/.test(er)) return 'doubt'
+  if (/out for season|out for the season|indefinitely|several months|long[- ]term/.test(er))
+    return 'out'
+  if (/mid |late |early |january|february|march|april|may|june|july|august|september|october|november|december|202[6-9]/.test(er))
+    return 'out'
+  if (t === 'suspended' || t.includes('suspend')) return 'out'
+  if (t === 'injury') return er ? 'out' : 'minor'
+  return 'minor'
+}
+
+function severityWeight(s: InjurySeverity): number {
+  if (s === 'out') return 3
+  if (s === 'doubt') return 1
+  if (s === 'minor') return 1
+  return 0 // duty — show but don't tip-drive
+}
+
+/** Recent-weighted form: newest first entries get higher weight. */
+export function weightedFormScore(form: string[]): number | null {
+  if (form.length < 3) return null
+  let score = 0
+  let wSum = 0
+  form.forEach((r, i) => {
+    const w = form.length - i // newest (index 0) heaviest if we keep newest-first
+    wSum += w
+    if (r === 'W') score += w
+    else if (r === 'L') score -= w
+  })
+  return wSum ? score / (wSum / form.length) : null
+}
+
+function emptyIntel(note: string): MatchIntel {
+  return {
+    source: 'FotMob',
+    sourceNote: note,
+    injuries: [],
+    formHome: [],
+    formAway: [],
+    formScoreHome: null,
+    formScoreAway: null,
+    h2h: [],
+    formationHome: null,
+    formationAway: null,
+    fotmobMatchId: null,
+  }
+}
+
+async function findFotmobMatch(
+  match: MatchRow,
+  ymd: string,
+): Promise<FmMatch | null> {
+  const dates = [ymd, shiftYmd(ymd, -1), shiftYmd(ymd, 1)]
+  for (const date of dates) {
+    try {
+      const day = await fetchJson<{
+        leagues?: { matches?: FmMatch[] }[]
+      }>(`/api/data/matches?date=${date}`)
+      const candidates: FmMatch[] = []
+      for (const lg of day.leagues ?? []) {
+        for (const m of lg.matches ?? []) candidates.push(m)
+      }
+      const found = candidates.find(
+        (m) =>
+          (teamsMatch(m.home.name, match.home) &&
+            teamsMatch(m.away.name, match.away)) ||
+          (teamsMatch(m.home.name, match.away) &&
+            teamsMatch(m.away.name, match.home)),
+      )
+      if (found) return found
+    } catch {
+      /* try next day */
+    }
+  }
+  return null
+}
+
 export async function fetchMatchIntel(
   match: MatchRow,
 ): Promise<MatchIntel | null> {
   const ymd =
     ymdFromKickoff(match.kickoffIso) ??
-    // fallback: today Stockholm
     ymdFromKickoff(new Date().toISOString())
   if (!ymd) return null
 
   try {
-    const day = await fetchJson<{
-      leagues?: { matches?: FmMatch[] }[]
-    }>(`/api/data/matches?date=${ymd}`)
-
-    const candidates: FmMatch[] = []
-    for (const lg of day.leagues ?? []) {
-      for (const m of lg.matches ?? []) candidates.push(m)
-    }
-
-    const found = candidates.find(
-      (m) =>
-        (nameHit(m.home.name, match.home) &&
-          nameHit(m.away.name, match.away)) ||
-        (nameHit(m.home.name, match.away) &&
-          nameHit(m.away.name, match.home)),
-    )
+    const found = await findFotmobMatch(match, ymd)
     if (!found) {
-      return {
-        source: 'FotMob',
-        sourceNote: `Ingen FotMob-match hittades för ${match.home}–${match.away} (${ymd}).`,
-        injuries: [],
-        formHome: [],
-        formAway: [],
-        h2h: [],
-        formationHome: null,
-        formationAway: null,
-        fotmobMatchId: null,
-      }
+      return emptyIntel(
+        `Ingen FotMob-match hittades för ${match.home}–${match.away} (${ymd} ±1 dag).`,
+      )
     }
 
     const details = await fetchJson<{
@@ -109,7 +171,11 @@ export async function fetchMatchIntel(
             formation?: string
             unavailable?: {
               name: string
-              unavailability?: { type?: string; expectedReturn?: string }
+              unavailability?: {
+                type?: string
+                expectedReturn?: string
+                expectedReturnDate?: string
+              }
             }[]
           }
           awayTeam?: {
@@ -117,22 +183,18 @@ export async function fetchMatchIntel(
             formation?: string
             unavailable?: {
               name: string
-              unavailability?: { type?: string; expectedReturn?: string }
+              unavailability?: {
+                type?: string
+                expectedReturn?: string
+                expectedReturnDate?: string
+              }
             }[]
           }
         }
         matchFacts?: {
           teamForm?: {
             resultString?: string
-            score?: string
-            home?: { name?: string }
-            away?: { name?: string }
-            tooltipText?: {
-              homeTeam?: string
-              awayTeam?: string
-              homeScore?: string
-              awayScore?: string
-            }
+            result?: number
           }[][]
         }
         h2h?: {
@@ -152,9 +214,14 @@ export async function fetchMatchIntel(
     const injuries: MatchIntel['injuries'] = []
     for (const side of ['homeTeam', 'awayTeam'] as const) {
       const team = lu?.[side]
-      const teamName = team?.name ?? (side === 'homeTeam' ? match.home : match.away)
+      const teamName =
+        team?.name ?? (side === 'homeTeam' ? match.home : match.away)
+      const sideLabel: 'home' | 'away' =
+        side === 'homeTeam' ? 'home' : 'away'
       for (const p of team?.unavailable ?? []) {
         const t = p.unavailability?.type
+        const er = p.unavailability?.expectedReturn
+        const severity = classifySeverity(t, er)
         const typeSv =
           t === 'injury'
             ? 'skada'
@@ -166,21 +233,25 @@ export async function fetchMatchIntel(
         injuries.push({
           team: teamName,
           name: p.name,
-          detail:
-            [typeSv, p.unavailability?.expectedReturn]
-              .filter(Boolean)
-              .join(', ') || 'otillgänglig',
+          detail: [typeSv, er].filter(Boolean).join(', ') || 'otillgänglig',
+          severity,
+          side: sideLabel,
         })
       }
     }
 
+    // Prefer tip-relevant injuries first (out > doubt > minor); keep duty for display
+    injuries.sort(
+      (a, b) => severityWeight(b.severity) - severityWeight(a.severity),
+    )
+
     const forms = details.content?.matchFacts?.teamForm ?? []
     const formHome = (forms[0] ?? [])
-      .slice(0, 5)
+      .slice(0, 6)
       .map((f) => f.resultString ?? '?')
       .filter(Boolean)
     const formAway = (forms[1] ?? [])
-      .slice(0, 5)
+      .slice(0, 6)
       .map((f) => f.resultString ?? '?')
       .filter(Boolean)
 
@@ -206,55 +277,60 @@ export async function fetchMatchIntel(
         score: `${hs}–${as}`,
         result,
       })
-      if (h2h.length >= 6) break
+      if (h2h.length >= 8) break
     }
 
+    const tipInj = injuries.filter((i) => i.severity !== 'duty')
     return {
       source: 'FotMob',
-      sourceNote: `FotMob matchId ${found.id}. Skador/form/H2H från källan — inte egen modell.`,
-      injuries: injuries.slice(0, 8),
+      sourceNote: `FotMob matchId ${found.id}. ${tipInj.length} tipprelevant frånvaro (skada/avstängning); landskamp visas men styr inte tipset.`,
+      injuries: injuries.slice(0, 12),
       formHome,
       formAway,
+      formScoreHome: weightedFormScore(formHome),
+      formScoreAway: weightedFormScore(formAway),
       h2h,
       formationHome: lu?.homeTeam?.formation ?? null,
       formationAway: lu?.awayTeam?.formation ?? null,
       fotmobMatchId: found.id,
     }
   } catch (err) {
-    return {
-      source: 'FotMob',
-      sourceNote: `Kunde inte hämta FotMob: ${err instanceof Error ? err.message : String(err)}`,
-      injuries: [],
-      formHome: [],
-      formAway: [],
-      h2h: [],
-      formationHome: null,
-      formationAway: null,
-      fotmobMatchId: null,
-    }
+    return emptyIntel(
+      `Kunde inte hämta FotMob: ${err instanceof Error ? err.message : String(err)}`,
+    )
   }
 }
 
-export async function attachIntel(
-  matches: MatchRow[],
-): Promise<MatchRow[]> {
-  // Limit parallel fetches
+export async function attachIntel(matches: MatchRow[]): Promise<MatchRow[]> {
   const out: MatchRow[] = []
   const queue = [...matches]
   const workers = 3
   async function worker() {
     while (queue.length) {
       const m = queue.shift()!
-      if (m.status === 'finished' && !m.odds['1']) {
-        out.push({ ...m, intel: null })
-        continue
-      }
+      // Still fetch intel for finished matches if we have a kickoff — useful for learning UI
       const intel = await fetchMatchIntel(m)
       out.push({ ...m, intel })
     }
   }
   await Promise.all(Array.from({ length: workers }, () => worker()))
-  // restore original order
   const byNr = new Map(out.map((m) => [m.nr, m]))
   return matches.map((m) => byNr.get(m.nr) ?? m)
+}
+
+/** Tip-driving injury load on a side (home=1, away=2). */
+export function injuryLoad(
+  intel: MatchIntel | null | undefined,
+  side: 'home' | 'away',
+): { weight: number; names: string[]; count: number } {
+  if (!intel?.injuries?.length) return { weight: 0, names: [], count: 0 }
+  const list = intel.injuries.filter(
+    (i) => i.side === side && i.severity !== 'duty',
+  )
+  const weight = list.reduce((a, i) => a + severityWeight(i.severity), 0)
+  return {
+    weight,
+    names: list.slice(0, 4).map((i) => i.name),
+    count: list.length,
+  }
 }

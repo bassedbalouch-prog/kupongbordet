@@ -1,3 +1,4 @@
+import { injuryLoad } from './fotmob'
 import { lookupH2H } from './memory'
 import type {
   FrameCell,
@@ -8,6 +9,11 @@ import type {
   Sign,
   TipDecision,
 } from './types'
+
+export type HedgeBias = {
+  preferHedge: boolean
+  spikeHitRate: number | null
+}
 
 export function sortFrame(cell: FrameCell): FrameCell {
   const order: Sign[] = ['1', 'X', '2']
@@ -23,7 +29,6 @@ export function isTwelve(frame: FrameCell): boolean {
   )
 }
 
-/** Merge local memory H2H with FotMob H2H (oriented to our home/away). */
 function mergeH2H(
   local: H2HSummary,
   intel: MatchIntel | null | undefined,
@@ -77,19 +82,38 @@ function intelNotes(match: MatchRow): string[] {
     )
   }
   if (intel.formHome.length || intel.formAway.length) {
+    const hs =
+      intel.formScoreHome != null
+        ? ` (${intel.formScoreHome >= 0 ? '+' : ''}${intel.formScoreHome.toFixed(1)})`
+        : ''
+    const as =
+      intel.formScoreAway != null
+        ? ` (${intel.formScoreAway >= 0 ? '+' : ''}${intel.formScoreAway.toFixed(1)})`
+        : ''
     notes.push(
-      `Form (senaste, FotMob): ${match.home} ${intel.formHome.join(' ') || '–'} · ${match.away} ${intel.formAway.join(' ') || '–'}.`,
+      `Form (viktad, FotMob): ${match.home} ${intel.formHome.join(' ') || '–'}${hs} · ${match.away} ${intel.formAway.join(' ') || '–'}${as}.`,
     )
   }
-  if (intel.injuries.length) {
-    const list = intel.injuries
-      .slice(0, 5)
-      .map((i) => `${i.name} (${i.team}, ${i.detail})`)
+  const tipInj = intel.injuries.filter((i) => i.severity !== 'duty')
+  if (tipInj.length) {
+    const list = tipInj
+      .slice(0, 6)
+      .map(
+        (i) =>
+          `${i.name} (${i.team}, ${i.detail}, ${i.severity === 'out' ? 'lång frånvaro' : i.severity === 'doubt' ? 'osäker' : 'mindre'})`,
+      )
       .join('; ')
-    notes.push(`Otillgängliga enligt FotMob: ${list}.`)
+    notes.push(`Tipprelevant frånvaro (FotMob): ${list}.`)
   } else if (intel.fotmobMatchId) {
+    notes.push('Inga tipprelevanta skador/avstängningar i FotMob.')
+  }
+  const duty = intel.injuries.filter((i) => i.severity === 'duty')
+  if (duty.length) {
     notes.push(
-      'Inga publicerade skador/avstängningar i FotMob för den här matchen.',
+      `Landskamp (visas, styr inte tipset): ${duty
+        .slice(0, 3)
+        .map((i) => i.name)
+        .join(', ')}.`,
     )
   }
   if (intel.h2h.length) {
@@ -102,89 +126,52 @@ function intelNotes(match: MatchRow): string[] {
   return notes
 }
 
-function seriousInjury(detail: string): boolean {
-  const d = detail.toLowerCase()
-  if (/international|landskamp|call[- ]?up/.test(d)) return false
-  if (/doubtful|osäker|questionable/.test(d) && !/skada|injury|suspend/.test(d))
-    return false
-  return (
-    /skada|injury|suspend|avstäng|banned|out for|out until|red card|rött/.test(
-      d,
-    ) || d === 'otillgänglig'
-  )
-}
-
-function injuriesOnSide(
-  match: MatchRow,
-  side: Sign,
-): { team: string; list: MatchIntel['injuries'] } | null {
-  const intel = match.intel
-  if (!intel?.injuries?.length) return null
-  const team = side === '1' ? match.home : side === '2' ? match.away : null
-  if (!team) return null
-  const list = intel.injuries.filter((i) => {
-    const sameTeam =
-      i.team.toLowerCase().includes(team.toLowerCase().slice(0, 6)) ||
-      team.toLowerCase().includes(i.team.toLowerCase().slice(0, 6))
-    return sameTeam && seriousInjury(i.detail)
-  })
-  return { team, list }
-}
-
-function formWins(form: string[]): number {
-  return form.filter((r) => r === 'W').length
-}
-
-function formLosses(form: string[]): number {
-  return form.filter((r) => r === 'L').length
-}
-
-function formScore(form: string[]): number | null {
-  if (form.length < 3) return null
-  return formWins(form) - formLosses(form)
-}
-
-/** Form lean from FotMob only — never odds. */
 function formLean(match: MatchRow): {
   lean: Sign | null
   homeScore: number | null
   awayScore: number | null
   note: string | null
+  gap: number
 } {
   const intel = match.intel
-  if (!intel) return { lean: null, homeScore: null, awayScore: null, note: null }
+  if (!intel) {
+    return { lean: null, homeScore: null, awayScore: null, note: null, gap: 0 }
+  }
   const h = intel.formHome
   const a = intel.formAway
-  const hs = formScore(h)
-  const as = formScore(a)
+  const hs = intel.formScoreHome
+  const as = intel.formScoreAway
   const note =
     h.length || a.length
-      ? `Form (FotMob): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as})` : ''}.`
+      ? `Form (FotMob, viktad): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs.toFixed(1)})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as.toFixed(1)})` : ''}.`
       : null
 
   let lean: Sign | null = null
+  let gap = 0
   if (hs != null && as != null) {
-    if (hs >= as + 2) lean = '1'
-    else if (as >= hs + 2) lean = '2'
-    else if (hs === as && hs >= 2 && Math.abs(hs - as) === 0) {
-      // both strong / equal — no lean
-      lean = null
-    }
+    gap = Math.abs(hs - as)
+    // Stronger threshold using weighted scores
+    if (hs >= as + 1.5) lean = '1'
+    else if (as >= hs + 1.5) lean = '2'
   }
-  return { lean, homeScore: hs, awayScore: as, note }
+  return { lean, homeScore: hs, awayScore: as, note, gap }
 }
 
 function sideFormWeak(match: MatchRow, side: Sign): string | null {
   const intel = match.intel
   if (!intel || side === 'X') return null
   const form = side === '1' ? intel.formHome : intel.formAway
+  const score = side === '1' ? intel.formScoreHome : intel.formScoreAway
   if (form.length < 4) return null
   const team = side === '1' ? match.home : match.away
-  const wins = formWins(form)
+  const wins = form.filter((r) => r === 'W').length
   if (wins === 0) {
     return `${team} har ingen seger i de ${form.length} senaste (FotMob).`
   }
-  if (wins <= 1 && formLosses(form) >= 2) {
+  if (score != null && score < -1) {
+    return `${team} har svag viktad form ${score.toFixed(1)} (${form.join(' ')}, FotMob).`
+  }
+  if (wins <= 1 && form.filter((r) => r === 'L').length >= 2) {
     return `${team} har svag form (${form.join(' ')}, FotMob).`
   }
   return null
@@ -194,13 +181,14 @@ function sideFormStrong(match: MatchRow, side: Sign): boolean {
   const intel = match.intel
   if (!intel || side === 'X') return false
   const form = side === '1' ? intel.formHome : intel.formAway
+  const score = side === '1' ? intel.formScoreHome : intel.formScoreAway
   if (form.length < 4) return false
-  return formWins(form) >= 3 && formLosses(form) <= 1
+  const wins = form.filter((r) => r === 'W').length
+  const losses = form.filter((r) => r === 'L').length
+  if (score != null && score >= 2.5 && losses <= 1) return true
+  return wins >= 3 && losses <= 1
 }
 
-/**
- * X risk from H2H / form uncertainty only — never odds.
- */
 export function xIsPlausible(
   _match: MatchRow,
   h2h: H2HSummary | null,
@@ -270,7 +258,6 @@ export function forbidTwelve(
     return { frame: ['1', 'X', '2'], kind: 'helgardering' }
   }
 
-  // Prefer covering X with the anchor rather than 12
   const next = sortFrame([favorite, 'X'])
   steps.push(
     `12 är inte tillåten. ${check.reason} Halvgardering ${next.join('')} i stället.`,
@@ -278,20 +265,17 @@ export function forbidTwelve(
   return { frame: next, kind: 'halvgardering' }
 }
 
-/** Cover partner for a half-hedge without using odds. */
 function coverFor(
   anchor: Sign,
   h2h: H2HSummary,
   form: ReturnType<typeof formLean>,
 ): Sign {
   if (anchor === 'X') {
-    // Prefer the stronger side from H2H or form
     if (h2h.counts['1'] >= h2h.counts['2'] && h2h.counts['1'] > 0) return '1'
     if (h2h.counts['2'] > h2h.counts['1']) return '2'
     if (form.lean === '1' || form.lean === '2') return form.lean
     return '1'
   }
-  // Always consider X first when H2H has draws or uncertainty
   if (h2h.counts.X >= 1 || h2h.meetings < 2 || !h2h.dominant) return 'X'
   if (h2h.dominant !== anchor) return h2h.dominant
   if (form.lean && form.lean !== anchor) return form.lean
@@ -299,13 +283,12 @@ function coverFor(
 }
 
 /**
- * Tip engine: ZERO odds influence on picks.
- * Drivers: H2H/minne + FotMob injuries/form (+ shape later).
- * Odds & folkstreck are display-only elsewhere.
+ * Tip engine: ZERO odds/folk. H2H + FotMob injuries/form (+ optional learn bias).
  */
 export function decideTip(
   match: MatchRow,
   memory: MemoryMatch[],
+  bias: HedgeBias | null = null,
 ): TipDecision {
   const steps: string[] = []
   const notes = intelNotes(match)
@@ -317,6 +300,12 @@ export function decideTip(
     'Tips styrs av H2H/minne och FotMob (skador/form) — odds används inte i tippvalet (visas bara som info).',
   )
   steps.push('Folkstreck visas bara som info och styr inte tipset.')
+
+  if (bias?.preferHedge && bias.spikeHitRate != null) {
+    steps.push(
+      `Kalibrering från facit: spikar har träffat ${(bias.spikeHitRate * 100).toFixed(0)} % — hellre gardering tills spikarna bevisar sig.`,
+    )
+  }
 
   if (form.note) steps.push(form.note)
 
@@ -331,7 +320,6 @@ export function decideTip(
     )
   }
 
-  // --- Pick anchor without odds ---
   let anchor: Sign
   let memoryInfluence: TipDecision['memoryInfluence'] = 'none'
 
@@ -343,31 +331,41 @@ export function decideTip(
     )
   } else if (form.lean) {
     anchor = form.lean
-    steps.push(`Ankare från form (FotMob): ${anchor}.`)
+    steps.push(
+      `Ankare från form (FotMob): ${anchor} (gap ${form.gap.toFixed(1)}).`,
+    )
   } else {
-    // No clear signal — default home as soft anchor, will hedge heavily
     anchor = '1'
     steps.push(
       'Inget tydligt H2H- eller formankare — utgår från hemma (1) och garderar brett.',
     )
   }
 
-  const inj = injuriesOnSide(match, anchor)
-  if (inj && inj.list.length) {
-    const n = inj.list.length
+  const side: 'home' | 'away' | null =
+    anchor === '1' ? 'home' : anchor === '2' ? 'away' : null
+  const oppSide: 'home' | 'away' | null =
+    anchor === '1' ? 'away' : anchor === '2' ? 'home' : null
+  const inj = side ? injuryLoad(match.intel, side) : { weight: 0, names: [], count: 0 }
+  const injOpp = oppSide
+    ? injuryLoad(match.intel, oppSide)
+    : { weight: 0, names: [], count: 0 }
+
+  if (inj.count) {
     steps.push(
-      `${n} allvarlig${n === 1 ? '' : 'a'} frånvaro på ankaret ${inj.team} (FotMob: ${inj.list
-        .slice(0, 3)
-        .map((i) => i.name)
-        .join(', ')}).`,
+      `Frånvaro på ankaret (${inj.count}, belastning ${inj.weight}): ${inj.names.join(', ') || '–'} (FotMob).`,
+    )
+  }
+  if (injOpp.count && injOpp.weight >= inj.weight + 2) {
+    steps.push(
+      `Motståndaren har tyngre frånvaro (belastning ${injOpp.weight}) — stödjer ankaret ${anchor}.`,
     )
   }
 
   const formWeak = sideFormWeak(match, anchor)
   if (formWeak) steps.push(formWeak)
 
-  const injuryRisk = (inj?.list.length ?? 0) >= 1
-  const injuryHeavy = (inj?.list.length ?? 0) >= 3
+  const injuryRisk = inj.weight >= 2
+  const injuryHeavy = inj.weight >= 5 || inj.count >= 3
   const formAgainst = !!formWeak || (form.lean != null && form.lean !== anchor)
   const formConfirms = sideFormStrong(match, anchor) && !formAgainst
   const h2hSolid = h2h.dominant === anchor && h2h.meetings >= 3
@@ -377,7 +375,7 @@ export function decideTip(
     form.lean == null ||
     (form.homeScore != null &&
       form.awayScore != null &&
-      Math.abs(form.homeScore - form.awayScore) <= 1)
+      Math.abs(form.homeScore - form.awayScore) < 1.5)
 
   const riskFlags = [
     injuryRisk,
@@ -385,25 +383,26 @@ export function decideTip(
     h2hThin,
     h2hMixed,
     formUncertain && !h2hSolid,
+    !!(bias?.preferHedge),
   ].filter(Boolean).length
 
   let frame: FrameCell
   let kind: TipDecision['kind']
 
-  // Spike only with solid H2H + form, no injury — never from odds
   const spikeOk =
     h2hSolid &&
     formConfirms &&
     !injuryRisk &&
     !formAgainst &&
     !h2hMixed &&
+    !bias?.preferHedge &&
     riskFlags === 0
 
   if (spikeOk) {
     frame = [anchor]
     kind = 'spik'
     steps.push(
-      `Spik ${anchor}: H2H dominant + stark form, utan skaderisk. (Odds påverkar inte.)`,
+      `Spik ${anchor}: H2H dominant + stark form, utan skadebelastning. (Odds påverkar inte.)`,
     )
   } else if (
     injuryHeavy ||
@@ -413,31 +412,40 @@ export function decideTip(
   ) {
     frame = ['1', 'X', '2']
     kind = 'helgardering'
-    steps.push(
-      `Osäkerhet (${riskFlags} risksignaler) eller tung frånvaro → helgardering 1X2.`,
-    )
+    const why = injuryHeavy
+      ? `tung frånvarobelastning (${inj.weight}) på ankaret`
+      : `${riskFlags} risksignaler`
+    steps.push(`Osäkerhet — ${why} → helgardering 1X2.`)
     if (h2h.meetings > 0 && memoryInfluence === 'none') {
       memoryInfluence = 'weak'
     }
   } else if (h2h.dominant && form.lean && form.lean !== h2h.dominant) {
-    // H2H and form disagree → cover both (or X)
     const a = h2h.dominant
-    const b = form.lean === 'X' ? 'X' : form.lean
+    const b = form.lean
     frame = sortFrame([a, b === a ? 'X' : b])
     kind = 'halvgardering'
     memoryInfluence = 'broke_spike'
     steps.push(
       `H2H (${a}) och form (${form.lean}) pekar olika → halvgardering ${frame.join('')}.`,
     )
+  } else if (injuryRisk) {
+    const cover = coverFor(anchor, h2h, form)
+    frame = sortFrame([anchor, cover])
+    kind = 'halvgardering'
+    steps.push(
+      `Skadebelastning på ankaret → halvgardering ${frame.join('')} (inte spik).`,
+    )
+    if (h2h.dominant === anchor) memoryInfluence = 'confirmed'
+    else if (h2h.meetings > 0) memoryInfluence = 'weak'
   } else {
     const cover = coverFor(anchor, h2h, form)
     frame = sortFrame([anchor, cover])
     kind = 'halvgardering'
     const why = [
-      injuryRisk ? 'skador' : null,
       formAgainst ? 'svag form' : null,
       h2hThin ? 'tunt H2H' : null,
       h2hMixed ? 'blandad H2H' : null,
+      bias?.preferHedge ? 'facit säger gardera' : null,
       !formConfirms ? 'form bekräftar inte spik' : null,
       !h2hSolid ? 'H2H räcker inte för spik' : null,
     ]
@@ -478,8 +486,9 @@ export function decideTip(
 export function buildFrame(
   matches: MatchRow[],
   memory: MemoryMatch[],
+  bias: HedgeBias | null = null,
 ): TipDecision[] {
-  return matches.map((m) => decideTip(m, memory))
+  return matches.map((m) => decideTip(m, memory, bias))
 }
 
 export function rowCount(frame: FrameCell[]): number {
@@ -499,7 +508,6 @@ export function summarizeKinds(decisions: TipDecision[]) {
   }
 }
 
-/** Risk score for shape ranking — higher = riskier (no odds). */
 export function tipRiskScore(decision: TipDecision, match: MatchRow): number {
   let score = 0
   if (decision.kind === 'helgardering') score += 30
@@ -508,8 +516,9 @@ export function tipRiskScore(decision: TipDecision, match: MatchRow): number {
   if (decision.memoryInfluence === 'weak') score += 4
   if (!decision.h2h || decision.h2h.meetings < 2) score += 10
   else if (!decision.h2h.dominant) score += 6
-  const inj = match.intel?.injuries?.length ?? 0
-  score += Math.min(inj, 5) * 2
+  const home = injuryLoad(match.intel, 'home').weight
+  const away = injuryLoad(match.intel, 'away').weight
+  score += Math.min(home + away, 12)
   const formH = match.intel?.formHome ?? []
   const formA = match.intel?.formAway ?? []
   if (formH.length < 3 && formA.length < 3) score += 5

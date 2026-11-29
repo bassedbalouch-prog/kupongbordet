@@ -1,4 +1,5 @@
 import { decideTip, forbidTwelve, sortFrame, tipRiskScore } from './tips'
+import type { HedgeBias } from './tips'
 import { lookupH2H } from './memory'
 import type {
   FrameCell,
@@ -106,8 +107,9 @@ export function applyShape(
   matches: MatchRow[],
   memory: MemoryMatch[],
   shape: ShapeCounts,
+  bias: HedgeBias | null = null,
 ): TipDecision[] {
-  const natural = matches.map((m) => decideTip(m, memory))
+  const natural = matches.map((m) => decideTip(m, memory, bias))
 
   const ranked = natural
     .map((d, mi) => ({

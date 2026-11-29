@@ -9,6 +9,10 @@ type Props = {
 
 export function StatsView({ outcomes, onBack, onDemoFill }: Props) {
   const summary = accuracySummary(outcomes)
+  const auto = outcomes.filter((o) => o.source === 'auto')
+  const recent = [...outcomes]
+    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+    .slice(0, 8)
 
   return (
     <section className="panel">
@@ -17,15 +21,15 @@ export function StatsView({ outcomes, onBack, onDemoFill }: Props) {
       </button>
       <h2>Träffstatistik</h2>
       <p className="lede">
-        Jämför sparade tips mot facit lokalt — ingen molnsynk. Lär dig vilka
-        spikar som håller.
+        Auto-lärning sparar facit till minne och jämför mot din sparade kupong.
+        Demo-facit räknas bort när riktiga utfall finns.
       </p>
 
       {summary.total === 0 ? (
         <div className="panel-block">
           <p className="muted">
-            Inga utfall ännu. Fyll i resultat på en sparad omgång, eller prova
-            demo-facit.
+            Inga utfall ännu. Spara en kupong och vänta på facit — eller prova
+            demo.
           </p>
           <button type="button" className="btn-secondary" onClick={onDemoFill}>
             Simulera facit på sparad kupong
@@ -39,6 +43,10 @@ export function StatsView({ outcomes, onBack, onDemoFill }: Props) {
             </p>
             <p>
               {summary.hits} träffar av {summary.total} tippade matcher
+              {summary.autoRounds
+                ? ` · ${summary.autoRounds} auto-inlärda omgångar`
+                : ''}
+              {summary.demoOnly ? ' · (demo)' : ''}
             </p>
           </div>
           <ul className="plain-list">
@@ -58,6 +66,30 @@ export function StatsView({ outcomes, onBack, onDemoFill }: Props) {
               </li>
             ))}
           </ul>
+          {auto.length > 0 && (
+            <div className="panel-block">
+              <h3>Senaste auto-facit</h3>
+              <ul className="plain-list compact">
+                {recent
+                  .filter((o) => o.source === 'auto')
+                  .slice(0, 6)
+                  .map((o) => (
+                    <li key={`${o.product}-${o.drawNumber}-${o.matchNr}`}>
+                      <strong>
+                        {o.drawNumber}:{o.matchNr} {o.home.slice(0, 10)}
+                      </strong>
+                      <span>
+                        {o.tipped.join('')} → {o.result}{' '}
+                        {o.hit ? '✓' : '✗'}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+          <button type="button" className="btn-secondary" onClick={onDemoFill}>
+            Simulera facit (demo)
+          </button>
         </>
       )}
     </section>

@@ -694,6 +694,20 @@ button {
   color: var(--amber, #e6c35c);
 }
 
+.learn-banner {
+  margin-top: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border-left: 2px solid var(--lime);
+  background: color-mix(in srgb, var(--lime) 8%, transparent);
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.learn-banner p {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+}
+
 .intel-form {
   margin: 0.35rem 0 0;
   font-size: 0.78rem;
