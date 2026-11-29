@@ -378,7 +378,11 @@ export default function App() {
         {loadState === 'live' ? (
           <p className="live-note">
             Live från Svenska Spel · omgång {draw.drawNumber}
-            {draw.netSale ? ` · omsättning ${draw.netSale} kr` : ''}
+            {draw.netSale
+              ? ` · omsättning ${Number(
+                  String(draw.netSale).replace(',', '.').replace(/\s/g, ''),
+                ).toLocaleString('sv-SE', { maximumFractionDigits: 0 })} kr`
+              : ''}
           </p>
         ) : loadState === 'loading' ? (
           <p className="sample-note">Hämtar aktuell omgång…</p>
