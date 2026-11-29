@@ -140,9 +140,14 @@ export function applyShape(
       ...d,
       frame: [fav] as FrameCell,
       kind: 'spik' as const,
+      // Form overrides prior hedge/memory badges for display consistency
+      memoryInfluence:
+        d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
       steps: [
-        ...d.steps,
-        `Formkrav: spik (${shape.spikes} st) på favoriten ${fav}.`,
+        ...d.steps.filter((s) => !/Minnet bryter spiken/i.test(s)),
+        d.memoryInfluence === 'broke_spike'
+          ? `Minnet ville bryta spiken, men formkravet behåller spik ${fav}.`
+          : `Formkrav: spik (${shape.spikes} st) på favoriten ${fav}.`,
       ],
     }
   })
