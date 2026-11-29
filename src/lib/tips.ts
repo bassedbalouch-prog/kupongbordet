@@ -354,8 +354,9 @@ export function decideTip(
 
   const inj = injuriesOnSide(match, anchor)
   if (inj && inj.list.length) {
+    const n = inj.list.length
     steps.push(
-      `${inj.list.length} allvarlig frånvaro på ankaret ${inj.team} (FotMob: ${inj.list
+      `${n} allvarlig${n === 1 ? '' : 'a'} frånvaro på ankaret ${inj.team} (FotMob: ${inj.list
         .slice(0, 3)
         .map((i) => i.name)
         .join(', ')}).`,
