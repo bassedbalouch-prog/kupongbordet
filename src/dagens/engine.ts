@@ -11,9 +11,6 @@ import {
   stockholmDateLabel,
   todayYmdStockholm,
 } from './fotmobDay'
-
-/** Aim for at least this many popular EU fixtures after filters (no 5–6 cap). */
-export const DAGENS_TARGET_MIN = 8
 import type {
   DagensReport,
   DayIntel,
@@ -21,6 +18,9 @@ import type {
   MatchAnalysis,
   ProcessLogEntry,
 } from './types'
+
+/** Hard daily cap — only quality survivors, never pad to fill. */
+export const DAGENS_MAX = 8
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n))
@@ -409,7 +409,7 @@ export async function runDagensAnalysis(
     step: 'OBSERVERA',
     lines: [
       `Datum ${dateLabel} (${ymd}). ${all.length} matcher i FotMob-flödet; ${euroCount} med stark Europa-prioritet.`,
-      `Kandidatpool ${candidatesFx.length} (mål ≥${DAGENS_TARGET_MIN}): ${candidatesFx
+      `Kandidatpool ${candidatesFx.length} (max ${DAGENS_MAX} efter filter): ${candidatesFx
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
@@ -484,7 +484,7 @@ export async function runDagensAnalysis(
             `${a.intel.fixture.home}–${a.intel.fixture.away} (${a.robustness})`,
         )
         .join('; ')}.`,
-      `Mål ≥${DAGENS_TARGET_MIN} populära EU-matcher (ingen hård 5–6-gräns); svaga marknader märks Ej rekommenderad.`,
+      `Max ${DAGENS_MAX} matcher; bara de som klarar kvalitetskraven. Svaga marknader = Ej rekommenderad / underkänd.`,
       `Bästa marknad per match väljs fristående (inte kombinerat system).`,
     ],
   })
@@ -511,33 +511,24 @@ export async function runDagensAnalysis(
     lines: [
       `Underkända: ${rejected.length ? rejected.map((a) => `${a.intel.fixture.home} (${a.rejectReason})`).join(', ') : 'inga'}.`,
       'Dödsvillkor: redan startad/slut, eller alla marknader svaga.',
-      'Överlevande går vidare till anpassning.',
+      'Överlevande går vidare — ingen utfyllnad med underkända.',
     ],
   })
 
   onProgress?.('ANPASSA…')
+  // Filter-only: survivors that passed kill conditions, hard cap MAX, never pad
   const survivors = afterDeath.filter((a) => !a.rejected)
-  // No upper hard cap at 5–6: take all survivors, prefer ≥ TARGET_MIN
-  let selected = survivors
-  if (selected.length < DAGENS_TARGET_MIN) {
-    const fillers = afterDeath
-      .filter((a) => !selected.includes(a) && a.robustness > 0)
-      .sort((a, b) => b.robustness - a.robustness)
-    selected = [...selected, ...fillers]
-  }
-  // Soft practical ceiling: keep table usable; never below all survivors
-  const softCap = Math.max(DAGENS_TARGET_MIN, survivors.length, 12)
-  selected = selected.slice(0, softCap)
+  const selected = survivors.slice(0, DAGENS_MAX)
 
   const shortfallNote =
-    selected.length < DAGENS_TARGET_MIN
-      ? `Bara ${selected.length} matcher klarade filtren idag (mål ≥${DAGENS_TARGET_MIN}). Visar bästa tillgängliga.`
+    selected.length < DAGENS_MAX
+      ? `${selected.length} av max ${DAGENS_MAX} klarade kvalitetskraven idag — hellre färre än svaga.`
       : null
 
   log.push({
     step: 'ANPASSA',
     lines: [
-      `Slutlista ${selected.length} matcher (mål ≥${DAGENS_TARGET_MIN})${shortfallNote ? ` — ${shortfallNote}` : ''}.`,
+      `Slutlista ${selected.length}/${DAGENS_MAX} (endast filter-godkända)${shortfallNote ? ` — ${shortfallNote}` : ''}.`,
       `Kalibrering: Europa-first, marknader redovisas separat, tid ${new Date(generatedAt).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}.`,
       selected.map((a) => a.shortBrief).join(' ') || 'Inga spelvärda matcher idag.',
     ],
@@ -567,7 +558,7 @@ export async function runDagensAnalysis(
     processLog: log,
     candidates: afterDeath,
     selected,
-    targetCount: DAGENS_TARGET_MIN,
+    targetCount: DAGENS_MAX,
     shortfallNote,
     sourcesSummary: uniqSources,
   }

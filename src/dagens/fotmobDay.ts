@@ -339,7 +339,7 @@ export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
   }
 }
 
-/** Default pool size so we usually can fill ≥8 after quality filters. */
+/** Candidate pool before quality filters (enough to often reach max 8 survivors). */
 export const DAGENS_CANDIDATE_POOL = 20
 
 /** Pick top N European-first fixtures still worth analyzing (not finished). */
@@ -348,7 +348,7 @@ export function pickCandidateFixtures(
   limit = DAGENS_CANDIDATE_POOL,
 ): DayFixture[] {
   const open = all.filter((f) => !f.finished && f.priority >= 40)
-  // Prefer a wide European pool; only fall back to all open if EU is thin
+  // Prefer European pool; only fall back to all open if EU is thin
   const pool = open.length >= 8 ? open : all.filter((f) => !f.finished)
   return pool.slice(0, limit)
 }

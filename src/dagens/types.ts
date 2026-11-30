@@ -106,9 +106,9 @@ export type DagensReport = {
   processLog: ProcessLogEntry[]
   candidates: MatchAnalysis[]
   selected: MatchAnalysis[]
-  /** Target count (popular EU fixtures); usually ≥8. */
+  /** Hard daily max (quality-filtered only). */
   targetCount: number
-  /** Set when filters yield fewer than targetCount. */
+  /** Set when fewer than max pass filters (no weak padding). */
   shortfallNote: string | null
   sourcesSummary: string[]
 }
