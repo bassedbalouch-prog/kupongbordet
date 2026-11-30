@@ -971,3 +971,148 @@ button {
     padding: 8rem 2rem 3rem;
   }
 }
+
+.product-switch .tab-dagens {
+  flex: 1.15;
+  font-size: 0.78rem;
+}
+
+.dagens-panel {
+  padding-bottom: 3.5rem;
+}
+
+.dagens-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.dagens-toolbar .btn-primary {
+  width: auto;
+  padding: 0.65rem 1rem;
+}
+
+.dagens-progress {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: var(--lime-dim);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.dagens-error {
+  color: var(--warn);
+  margin: 0 0 1rem;
+}
+
+.dagens-log {
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.dagens-log li strong {
+  display: block;
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--lime);
+  margin-bottom: 0.2rem;
+}
+
+.dagens-log p {
+  margin: 0.15rem 0 0;
+  line-height: 1.4;
+}
+
+.dagens-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.dagens-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  min-width: 720px;
+}
+
+.dagens-table th,
+.dagens-table td {
+  padding: 0.45rem 0.4rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.dagens-table th {
+  color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+  background: rgba(8, 28, 20, 0.85);
+  position: sticky;
+  top: 0;
+}
+
+.dagens-table tbody tr {
+  cursor: pointer;
+}
+
+.dagens-table tbody tr:hover,
+.dagens-table tbody tr.on {
+  background: var(--lime-dim);
+}
+
+.dagens-brief {
+  margin: 0 0 1rem;
+  padding: 0.9rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  animation: rise 0.35s ease both;
+}
+
+.dagens-brief h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+}
+
+.dagens-brief > p {
+  margin: 0.55rem 0;
+  line-height: 1.45;
+}
+
+.dagens-market-list {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+}
+
+.dagens-market-list li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.dagens-sources li {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.dagens-sources span {
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.muted.small {
+  font-size: 0.8rem;
+  color: var(--muted);
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertStrip } from './components/AlertStrip'
 import { CouponDock } from './components/CouponDock'
+import { DagensView } from './components/DagensView'
 import { Landing } from './components/Landing'
 import { MatchCard } from './components/MatchCard'
 import { MemoryView } from './components/MemoryView'
@@ -41,7 +42,7 @@ import type {
 } from './lib/types'
 import './App.css'
 
-type View = 'landing' | 'tips' | 'memory' | 'stats' | 'reduce'
+type View = 'landing' | 'tips' | 'memory' | 'stats' | 'reduce' | 'dagens'
 
 function ensureMemory(): ReturnType<typeof loadMemory> {
   const existing = loadMemory()
@@ -507,6 +508,10 @@ export default function App() {
     )
   }
 
+  if (view === 'dagens') {
+    return <DagensView onBack={() => setView('tips')} />
+  }
+
   const stateLabel =
     draw.drawState === 'Open'
       ? 'öppen'
@@ -551,6 +556,15 @@ export default function App() {
             {p === 'stryktipset' ? 'Stryktipset' : 'Europatipset'}
           </button>
         ))}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="tab-dagens"
+          onClick={() => setView('dagens')}
+        >
+          Dagens matcher
+        </button>
       </div>
 
       <AlertStrip
@@ -608,6 +622,7 @@ export default function App() {
         onOpenMemory={() => setView('memory')}
         onOpenStats={() => setView('stats')}
         onOpenReduce={() => setView('reduce')}
+        onOpenDagens={() => setView('dagens')}
       />
     </div>
   )
