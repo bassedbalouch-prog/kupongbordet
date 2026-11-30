@@ -60,8 +60,8 @@ export function DagensView({ onBack }: Props) {
       </button>
       <h2>Dagens matcher</h2>
       <p className="lede">
-        Egen analytikermotor (OBSERVERA→ANPASSA). Marknader bedöms var för sig —
-        inte tipskupong. Europa först. Källa: FotMob.
+        Egen analytikermotor (OBSERVERA→ANPASSA). Hitta populära EU-matcher själv
+        (mål ≥8). Marknader bedöms var för sig — inte tipskupong. Källa: FotMob.
       </p>
 
       <div className="dagens-toolbar">
@@ -76,6 +76,8 @@ export function DagensView({ onBack }: Props) {
         {report && (
           <p className="muted small">
             {report.dateLabel}
+            {' · '}
+            {report.selected.length}/{report.targetCount}+ matcher
             {' · '}
             {new Date(report.generatedAt).toLocaleTimeString('sv-SE', {
               timeZone: 'Europe/Stockholm',
@@ -95,6 +97,11 @@ export function DagensView({ onBack }: Props) {
 
       {report && (
         <>
+          {report.shortfallNote && (
+            <p className="dagens-shortfall" role="status">
+              {report.shortfallNote}
+            </p>
+          )}
           <div className="panel-block">
             <h3>Processlogg</h3>
             <ol className="dagens-log">

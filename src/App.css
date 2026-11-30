@@ -1008,6 +1008,17 @@ button {
   margin: 0 0 1rem;
 }
 
+.dagens-shortfall {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
 .dagens-log {
   margin: 0;
   padding: 0 0 0 1.1rem;
