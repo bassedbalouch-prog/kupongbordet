@@ -103,12 +103,23 @@ export function MatchCard({
 
           {notes.length > 0 && (
             <div className="intel-block">
-              <h4>FotMob</h4>
+              <h4>
+                {intel?.source?.includes('SofaScore')
+                  ? 'FotMob + SofaScore'
+                  : intel?.source === 'SofaScore'
+                    ? 'SofaScore'
+                    : 'FotMob'}
+              </h4>
               <ul className="intel-list">
-                {notes.slice(0, 4).map((n) => (
+                {notes.slice(0, 5).map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
+              {intel?.sofaEventId ? (
+                <p className="muted small">
+                  SofaScore event {intel.sofaEventId}
+                </p>
+              ) : null}
               {intel?.injuries?.length ? (
                 <ul className="injury-list">
                   {intel.injuries

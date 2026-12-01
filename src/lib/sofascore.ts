@@ -8,17 +8,48 @@ import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 const PROXY = '/api/sofascore'
 
-async function fetchJson<T>(path: string): Promise<T | null> {
+type FetchResult<T> = {
+  data: T | null
+  status: number
+  blocked: boolean
+  detail: string | null
+}
+
+async function fetchJson<T>(path: string): Promise<FetchResult<T>> {
   try {
     const res = await fetch(`${PROXY}${path}`, {
       headers: { Accept: 'application/json' },
     })
-    if (!res.ok) return null
+    const status = res.status
+    const blocked =
+      status === 403 || res.headers.get('x-sofascore-blocked') === '1'
     const text = await res.text()
-    if (!text) return null
-    return JSON.parse(text) as T
-  } catch {
-    return null
+    if (!res.ok) {
+      let reason = `HTTP ${status}`
+      try {
+        const err = JSON.parse(text) as { error?: { reason?: string } }
+        if (err?.error?.reason) reason = `${status} ${err.error.reason}`
+      } catch {
+        /* keep reason */
+      }
+      return { data: null, status, blocked, detail: reason }
+    }
+    if (!text) {
+      return { data: null, status, blocked, detail: 'tomt svar' }
+    }
+    return {
+      data: JSON.parse(text) as T,
+      status,
+      blocked: false,
+      detail: null,
+    }
+  } catch (err) {
+    return {
+      data: null,
+      status: 0,
+      blocked: false,
+      detail: err instanceof Error ? err.message : String(err),
+    }
   }
 }
 
@@ -61,24 +92,36 @@ function formLetter(ev: SofaEvent, teamId: number): string | null {
   return null
 }
 
-async function searchTeam(name: string): Promise<SofaTeam | null> {
+async function searchTeam(
+  name: string,
+): Promise<{ team: SofaTeam | null; detail: string | null; blocked: boolean }> {
   const q = encodeURIComponent(name)
-  const data = await fetchJson<{
+  const res = await fetchJson<{
     results?: { type?: string; entity?: SofaTeam }[]
   }>(`/api/v1/search/all?q=${q}`)
-  if (!data?.results?.length) return null
-  const teams = data.results
+  if (!res.data?.results?.length) {
+    return {
+      team: null,
+      detail: res.detail ?? 'inga träffar',
+      blocked: res.blocked,
+    }
+  }
+  const teams = res.data.results
     .filter((r) => r.type === 'team' && r.entity?.id && r.entity?.name)
     .map((r) => r.entity!)
   const exact = teams.find((t) => teamsMatch(t.name, name))
-  return exact ?? teams[0] ?? null
+  return {
+    team: exact ?? teams[0] ?? null,
+    detail: null,
+    blocked: false,
+  }
 }
 
 async function lastEvents(teamId: number): Promise<SofaEvent[]> {
-  const data = await fetchJson<{ events?: SofaEvent[] }>(
+  const res = await fetchJson<{ events?: SofaEvent[] }>(
     `/api/v1/team/${teamId}/events/last/0`,
   )
-  return data?.events ?? []
+  return res.data?.events ?? []
 }
 
 async function findEventId(
@@ -94,7 +137,10 @@ async function findEventId(
       `/api/v1/team/${homeId}/events/last/0`,
     ),
   ])
-  const all = [...(pages[0]?.events ?? []), ...(pages[1]?.events ?? [])]
+  const all = [
+    ...(pages[0].data?.events ?? []),
+    ...(pages[1].data?.events ?? []),
+  ]
   const kick = kickoffIso ? new Date(kickoffIso).getTime() / 1000 : null
   let best: SofaEvent | null = null
   let bestDelta = Infinity
@@ -132,11 +178,11 @@ async function fetchLineupInjuries(
   homeName: string,
   awayName: string,
 ): Promise<MatchIntel['injuries']> {
-  const data = await fetchJson<{
+  const res = await fetchJson<{
     home?: { missingPlayers?: LineupMissing[] }
     away?: { missingPlayers?: LineupMissing[] }
   }>(`/api/v1/event/${eventId}/lineups`)
-  if (!data) return []
+  if (!res.data) return []
   const out: MatchIntel['injuries'] = []
   const mapSide = (
     side: 'home' | 'away',
@@ -160,8 +206,8 @@ async function fetchLineupInjuries(
       })
     }
   }
-  mapSide('home', homeName, data.home?.missingPlayers)
-  mapSide('away', awayName, data.away?.missingPlayers)
+  mapSide('home', homeName, res.data.home?.missingPlayers)
+  mapSide('away', awayName, res.data.away?.missingPlayers)
   return out
 }
 
@@ -170,13 +216,13 @@ async function fetchH2h(
   wantHome: string,
   wantAway: string,
 ): Promise<MatchIntel['h2h']> {
-  const data = await fetchJson<{
+  const res = await fetchJson<{
     teamDuel?: {
       events?: SofaEvent[]
     }
     events?: SofaEvent[]
   }>(`/api/v1/event/${eventId}/h2h`)
-  const events = data?.teamDuel?.events ?? data?.events ?? []
+  const events = res.data?.teamDuel?.events ?? res.data?.events ?? []
   const h2h: MatchIntel['h2h'] = []
   for (const ev of events) {
     const hs = scoreOf(ev.homeScore)
@@ -270,13 +316,20 @@ function formFromEvents(events: SofaEvent[], teamId: number): {
 export async function fetchSofaEnrichment(
   match: Pick<MatchRow, 'home' | 'away' | 'kickoffIso'>,
 ): Promise<SofaEnrichment> {
-  const [homeTeam, awayTeam] = await Promise.all([
+  const [homeRes, awayRes] = await Promise.all([
     searchTeam(match.home),
     searchTeam(match.away),
   ])
+  if (homeRes.blocked || awayRes.blocked) {
+    return emptySofa(
+      `SofaScore blockerad (${homeRes.detail || awayRes.detail || '403'}) — form/H2H ej tillagda.`,
+    )
+  }
+  const homeTeam = homeRes.team
+  const awayTeam = awayRes.team
   if (!homeTeam || !awayTeam) {
     return emptySofa(
-      `SofaScore: hittade inte lag (${!homeTeam ? match.home : match.away}).`,
+      `SofaScore hittade inte lag (${!homeTeam ? match.home : match.away}${homeRes.detail || awayRes.detail ? `; ${homeRes.detail || awayRes.detail}` : ''}).`,
     )
   }
 
@@ -286,7 +339,7 @@ export async function fetchSofaEnrichment(
   ])
   if (!homeEvents.length && !awayEvents.length) {
     return emptySofa(
-      'SofaScore: ingen event-data (proxy/block eller tomt svar).',
+      'SofaScore ingen event-data (proxy/block eller tomt svar).',
     )
   }
 
@@ -361,6 +414,8 @@ export function mergeSofaIntoIntel(
   if (!sofa.ok) {
     return {
       ...base,
+      // Still mark SofaScore attempted so UI/sources show the label.
+      source: base.fotmobMatchId ? 'FotMob+SofaScore' : base.source,
       sourceNote: `${base.sourceNote} · ${sofa.note}`,
     }
   }

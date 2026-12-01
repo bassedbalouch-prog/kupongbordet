@@ -3,7 +3,7 @@
  * Static + API proxies (CORS):
  *  /api/svs/*       → api.spela.svenskaspel.se/*
  *  /api/fotmob/*    → www.fotmob.com/*
- *  /api/sofascore/* → api.sofascore.com/*
+ *  /api/sofascore/* → www/api.sofascore.com/*
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -132,24 +132,18 @@ const server = http.createServer((req, res) => {
 })
 
 async function proxySofa(req, res, subpath) {
-  const url = `https://api.sofascore.com${subpath}`
   try {
-    const upstream = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'X-Requested-With': 'XMLHttpRequest',
-        Origin: 'https://www.sofascore.com',
-        Referer: 'https://www.sofascore.com/',
-      },
-    })
-    const buf = Buffer.from(await upstream.arrayBuffer())
-    send(res, upstream.status, buf, {
-      'Content-Type':
-        upstream.headers.get('content-type') || 'application/json',
+    const { fetchSofascoreUpstream } = await import(
+      './shared/sofascoreUpstream.mjs'
+    )
+    const { status, buf, contentType } = await fetchSofascoreUpstream(subpath)
+    /** @type {Record<string, string>} */
+    const headers = {
+      'Content-Type': contentType || 'application/json',
       'Cache-Control': 'public, max-age=90',
-    })
+    }
+    if (status === 403) headers['x-sofascore-blocked'] = '1'
+    send(res, status, buf, headers)
   } catch (err) {
     send(
       res,

@@ -2,32 +2,41 @@
  * SofaScore enrichment for Dagens matcher only (same source module as tip,
  * separate merge into DayIntel — does not call tip engine).
  */
-import { fetchSofaEnrichment } from '../lib/sofascore'
-import type { DayIntel } from './types'
+import {
+  fetchSofaEnrichment,
+  type SofaEnrichment,
+} from '../lib/sofascore'
+import type { DayFixture, DayIntel, FactSource } from './types'
 
 function nowIso(): string {
   return new Date().toISOString()
 }
 
-/** Additive SofaScore merge into FotMob-based DayIntel. */
-export async function enrichDayIntelWithSofa(
-  intel: DayIntel,
-): Promise<DayIntel> {
-  const f = intel.fixture
-  const sofa = await fetchSofaEnrichment({
-    home: f.home,
-    away: f.away,
-    kickoffIso: f.kickoffIso,
-  })
-
-  const sources = [
-    ...intel.sources,
+function sofaSources(sofa: SofaEnrichment, fixture: DayFixture): FactSource[] {
+  const pair = `${fixture.home}–${fixture.away}`
+  if (!sofa.ok) {
+    return [
+      {
+        label: 'SofaScore',
+        at: nowIso(),
+        note: `${pair}: ${sofa.note}`,
+      },
+    ]
+  }
+  return [
     {
-      label: 'SofaScore',
+      label: 'SofaScore form/H2H',
       at: nowIso(),
-      note: sofa.note,
+      note: `${pair}: ${sofa.note}`,
     },
   ]
+}
+
+export function mergeSofaIntoDayIntel(
+  intel: DayIntel,
+  sofa: SofaEnrichment,
+): DayIntel {
+  const sources = [...intel.sources, ...sofaSources(sofa, intel.fixture)]
 
   if (!sofa.ok) {
     return { ...intel, sources, sofaNote: sofa.note, sofaEventId: null }
@@ -45,7 +54,6 @@ export async function enrichDayIntelWithSofa(
     else injAway.add(i.name)
   }
 
-  // Merge H2H scores from sofa
   const h2hScores = [...intel.h2hScores]
   const seen = new Set(h2hScores.map((h) => `${h.ymd}|${h.hs}-${h.as}`))
   for (const m of sofa.h2h) {
@@ -74,4 +82,33 @@ export async function enrichDayIntelWithSofa(
     sofaNote: sofa.note,
     sofaEventId: sofa.sofaEventId,
   }
+}
+
+/** Additive SofaScore merge into FotMob-based DayIntel (fetches SofaScore). */
+export async function enrichDayIntelWithSofa(
+  intel: DayIntel,
+): Promise<DayIntel> {
+  const f = intel.fixture
+  const sofa = await fetchSofaEnrichment({
+    home: f.home,
+    away: f.away,
+    kickoffIso: f.kickoffIso,
+  })
+  return mergeSofaIntoDayIntel(intel, sofa)
+}
+
+/** Parallel: FotMob day intel + SofaScore enrichment. */
+export async function fetchDayIntelWithSofa(
+  fixture: DayFixture,
+  fetchDayIntel: (f: DayFixture) => Promise<DayIntel>,
+): Promise<DayIntel> {
+  const [base, sofa] = await Promise.all([
+    fetchDayIntel(fixture),
+    fetchSofaEnrichment({
+      home: fixture.home,
+      away: fixture.away,
+      kickoffIso: fixture.kickoffIso,
+    }),
+  ])
+  return mergeSofaIntoDayIntel(base, sofa)
 }

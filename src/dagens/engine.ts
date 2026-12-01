@@ -11,7 +11,7 @@ import {
   stockholmDateLabel,
   todayYmdStockholm,
 } from './fotmobDay'
-import { enrichDayIntelWithSofa } from './sofaEnrich'
+import { fetchDayIntelWithSofa } from './sofaEnrich'
 import type {
   DagensReport,
   DayIntel,
@@ -414,16 +414,15 @@ export async function runDagensAnalysis(
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Källa: FotMob (x-mas-proxy) + SofaScore (fallback schema / form/H2H). Inga gissningar utan data.',
+      'Källa: FotMob + SofaScore i parallell (form/H2H/frånvaro). Schema-fallback till SofaScore om FotMob day feed faller. Inga gissningar utan data.',
     ],
   })
 
-  onProgress?.('Samlar fakta per match (FotMob + SofaScore)…')
+  onProgress?.('Samlar fakta per match (FotMob + SofaScore parallellt)…')
   const intels: DayIntel[] = []
   for (const fx of candidatesFx) {
     try {
-      const base = await fetchDayIntel(fx)
-      intels.push(await enrichDayIntelWithSofa(base))
+      intels.push(await fetchDayIntelWithSofa(fx, fetchDayIntel))
     } catch (err) {
       onProgress?.(
         `Hoppar ${fx.home}–${fx.away}: ${err instanceof Error ? err.message : String(err)}`,
@@ -536,21 +535,40 @@ export async function runDagensAnalysis(
     ],
   })
 
+  // SofaScore lines first so they never drop under the display cap.
+  const sofaLines = selected.map((a) => {
+    const f = a.intel.fixture
+    const fromSources = a.intel.sources.filter((s) =>
+      /^SofaScore/i.test(s.label),
+    )
+    if (fromSources.length) {
+      return fromSources.map(
+        (s) =>
+          `${s.label} · ${f.home}–${f.away}${s.note ? `: ${s.note}` : ''}`,
+      )
+    }
+    if (a.intel.sofaNote) {
+      return [`SofaScore · ${f.home}–${f.away}: ${a.intel.sofaNote}`]
+    }
+    return [`SofaScore · ${f.home}–${f.away}: ej anropad`]
+  })
+  const fotmobLines = selected.flatMap((a) =>
+    a.intel.sources
+      .filter((s) => !/^SofaScore/i.test(s.label))
+      .map((s) => `${s.label} @ ${s.at}${s.note ? ` (${s.note})` : ''}`),
+  )
   const sourcesSummary = [
     `FotMob matches ${ymd}`,
-    ...selected.flatMap((a) =>
-      a.intel.sources.map((s) => `${s.label} @ ${s.at}${s.note ? ` (${s.note})` : ''}`),
-    ),
+    ...sofaLines.flat(),
+    ...fotmobLines,
   ]
-  // unique preserve order
   const seen = new Set<string>()
   const uniqSources: string[] = []
   for (const s of sourcesSummary) {
-    const key = s.split(' @ ')[0] + (s.includes('matchId') ? s : '')
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (seen.has(s)) continue
+    seen.add(s)
     uniqSources.push(s)
-    if (uniqSources.length >= 12) break
+    if (uniqSources.length >= 24) break
   }
 
   return {

@@ -3,7 +3,7 @@
  */
 const SVS = 'https://api.spela.svenskaspel.se'
 const FOTMOB = 'https://www.fotmob.com'
-const SOFASCORE = 'https://api.sofascore.com'
+// SofaScore hosts resolved inside proxySofa (www then api)
 
 // FotMob x-mas fallbacks (refreshed from live _app when possible)
 let FOO = 'production:209cc7cf6914ff1861d761c688b4e41373288c51'
@@ -161,10 +161,9 @@ export default {
       return proxyFotmob(request, sub)
     }
     if (url.pathname.startsWith('/api/sofascore/')) {
-      return proxySofa(
-        request,
-        SOFASCORE + url.pathname.slice('/api/sofascore'.length) + url.search,
-      )
+      const sub =
+        url.pathname.slice('/api/sofascore'.length) + url.search
+      return proxySofa(request, sub)
     }
 
     if (env.ASSETS) {
@@ -256,28 +255,43 @@ async function proxyFotmob(request, sub) {
   }
 }
 
-async function proxySofa(request, target) {
+async function proxySofa(request, sub) {
+  const path = sub.startsWith('/') ? sub : `/${sub}`
+  const hosts = [
+    'https://www.sofascore.com',
+    'https://api.sofascore.com',
+  ]
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'X-Requested-With': 'XMLHttpRequest',
+    Origin: 'https://www.sofascore.com',
+    Referer: 'https://www.sofascore.com/',
+  }
   try {
-    const upstream = await fetch(target, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'X-Requested-With': 'XMLHttpRequest',
-        Origin: 'https://www.sofascore.com',
-        Referer: 'https://www.sofascore.com/',
-      },
-      method: 'GET',
-      redirect: 'follow',
-    })
-    const buf = await upstream.arrayBuffer()
-    return new Response(buf, {
-      status: upstream.status,
+    let last = null
+    let buf = null
+    for (const host of hosts) {
+      const upstream = await fetch(host + path, {
+        headers,
+        method: 'GET',
+        redirect: 'follow',
+      })
+      last = upstream
+      buf = await upstream.arrayBuffer()
+      if (upstream.status === 200 && buf.byteLength > 0) break
+      if (upstream.status !== 403 && upstream.status !== 429) break
+    }
+    const status = last?.status ?? 502
+    return new Response(buf ?? JSON.stringify({ error: 'SofaScore unreachable' }), {
+      status,
       headers: {
         'Content-Type':
-          upstream.headers.get('content-type') || 'application/json',
+          last?.headers.get('content-type') || 'application/json',
         'Cache-Control': 'public, max-age=90',
         'Access-Control-Allow-Origin': '*',
+        ...(status === 403 ? { 'x-sofascore-blocked': '1' } : {}),
       },
     })
   } catch (err) {

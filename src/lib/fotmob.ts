@@ -320,9 +320,11 @@ export async function attachIntel(matches: MatchRow[]): Promise<MatchRow[]> {
   async function worker() {
     while (queue.length) {
       const m = queue.shift()!
-      // FotMob first; SofaScore enriches (never replaces SvS fixtures)
-      const fotmob = await fetchMatchIntel(m)
-      const sofa = await fetchSofaEnrichment(m)
+      // FotMob + SofaScore in parallel (never replaces SvS fixtures)
+      const [fotmob, sofa] = await Promise.all([
+        fetchMatchIntel(m),
+        fetchSofaEnrichment(m),
+      ])
       const intel = fotmob
         ? mergeSofaIntoIntel(fotmob, sofa)
         : mergeSofaIntoIntel(emptyIntel('Ingen FotMob-data.'), sofa)

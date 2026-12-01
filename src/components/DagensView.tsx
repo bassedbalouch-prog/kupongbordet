@@ -61,7 +61,8 @@ export function DagensView({ onBack }: Props) {
       <h2>Dagens matcher</h2>
       <p className="lede">
         Egen analytikermotor (OBSERVERA→ANPASSA). Max 8 EU-matcher som klarar
-        kvalitetskraven — hellre färre än svaga. Marknader var för sig. FotMob.
+        kvalitetskraven — hellre färre än svaga. Marknader var för sig. FotMob +
+        SofaScore.
       </p>
 
       <div className="dagens-toolbar">

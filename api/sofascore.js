@@ -1,4 +1,4 @@
-const UPSTREAM = 'https://api.sofascore.com'
+import { fetchSofascoreUpstream } from '../shared/sofascoreUpstream.mjs'
 
 export default async function handler(req, res) {
   try {
@@ -17,25 +17,16 @@ export default async function handler(req, res) {
     const params = new URLSearchParams(qs.startsWith('?') ? qs.slice(1) : qs)
     params.delete('path')
     const cleanQs = params.toString() ? `?${params}` : ''
-    const target = `${UPSTREAM}${sub}${cleanQs}`
-    const upstream = await fetch(target, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'X-Requested-With': 'XMLHttpRequest',
-        Origin: 'https://www.sofascore.com',
-        Referer: 'https://www.sofascore.com/',
-      },
-    })
-    const buf = Buffer.from(await upstream.arrayBuffer())
-    res.statusCode = upstream.status
-    res.setHeader(
-      'Content-Type',
-      upstream.headers.get('content-type') || 'application/json',
+    const { status, buf, contentType } = await fetchSofascoreUpstream(
+      `${sub}${cleanQs}`,
     )
+    res.statusCode = status
+    res.setHeader('Content-Type', contentType || 'application/json')
     res.setHeader('Cache-Control', 'public, max-age=90')
     res.setHeader('Access-Control-Allow-Origin', '*')
+    if (status === 403) {
+      res.setHeader('x-sofascore-blocked', '1')
+    }
     res.end(buf)
   } catch (err) {
     res.statusCode = 502

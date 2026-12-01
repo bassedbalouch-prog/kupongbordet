@@ -70,7 +70,7 @@ export default defineConfig({
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
       '/api/sofascore': {
-        target: 'https://api.sofascore.com',
+        target: 'https://www.sofascore.com',
         changeOrigin: true,
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
@@ -99,7 +99,7 @@ export default defineConfig({
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
       '/api/sofascore': {
-        target: 'https://api.sofascore.com',
+        target: 'https://www.sofascore.com',
         changeOrigin: true,
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
