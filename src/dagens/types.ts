@@ -70,6 +70,9 @@ export type DayIntel = {
   tablePosHome: number | null
   tablePosAway: number | null
   sources: FactSource[]
+  /** SofaScore enrichment note (additive). */
+  sofaNote?: string | null
+  sofaEventId?: number | null
 }
 
 export type MarketAssessment = {

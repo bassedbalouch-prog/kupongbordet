@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Static + API proxies (CORS):
- *  /api/svs/*    → api.spela.svenskaspel.se/*
- *  /api/fotmob/* → www.fotmob.com/*
+ *  /api/svs/*       → api.spela.svenskaspel.se/*
+ *  /api/fotmob/*    → www.fotmob.com/*
+ *  /api/sofascore/* → api.sofascore.com/*
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -83,8 +84,41 @@ const server = http.createServer((req, res) => {
     proxy(req, res, 'https://www.fotmob.com', url.slice('/api/fotmob'.length))
     return
   }
+  if (url.startsWith('/api/sofascore/')) {
+    proxySofa(req, res, url.slice('/api/sofascore'.length))
+    return
+  }
   serveStatic(req, res)
 })
+
+async function proxySofa(req, res, subpath) {
+  const url = `https://api.sofascore.com${subpath}`
+  try {
+    const upstream = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'X-Requested-With': 'XMLHttpRequest',
+        Origin: 'https://www.sofascore.com',
+        Referer: 'https://www.sofascore.com/',
+      },
+    })
+    const buf = Buffer.from(await upstream.arrayBuffer())
+    send(res, upstream.status, buf, {
+      'Content-Type':
+        upstream.headers.get('content-type') || 'application/json',
+      'Cache-Control': 'public, max-age=90',
+    })
+  } catch (err) {
+    send(
+      res,
+      502,
+      JSON.stringify({ error: String(err) }),
+      { 'Content-Type': 'application/json' },
+    )
+  }
+}
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Kupongbordet on http://127.0.0.1:${PORT}`)

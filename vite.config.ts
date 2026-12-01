@@ -69,6 +69,17 @@ export default defineConfig({
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
+      '/api/sofascore': {
+        target: 'https://api.sofascore.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          Origin: 'https://www.sofascore.com',
+          Referer: 'https://www.sofascore.com/',
+        },
+      },
     },
   },
   preview: {
@@ -86,6 +97,17 @@ export default defineConfig({
         changeOrigin: true,
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
+      },
+      '/api/sofascore': {
+        target: 'https://api.sofascore.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          Origin: 'https://www.sofascore.com',
+          Referer: 'https://www.sofascore.com/',
+        },
       },
     },
   },

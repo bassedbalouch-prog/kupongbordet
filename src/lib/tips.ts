@@ -73,7 +73,7 @@ function intelNotes(match: MatchRow): string[] {
   const intel = match.intel
   const notes: string[] = []
   if (!intel) {
-    notes.push('Lagunderlag (FotMob) inte inläst för den här matchen.')
+    notes.push('Lagunderlag (FotMob/SofaScore) inte inläst för den här matchen.')
     return notes
   }
   notes.push(intel.sourceNote)
@@ -92,7 +92,7 @@ function intelNotes(match: MatchRow): string[] {
         ? ` (${intel.formScoreAway >= 0 ? '+' : ''}${intel.formScoreAway.toFixed(1)})`
         : ''
     notes.push(
-      `Form (viktad, FotMob): ${match.home} ${intel.formHome.join(' ') || '–'}${hs} · ${match.away} ${intel.formAway.join(' ') || '–'}${as}.`,
+      `Form (viktad, ${intel.source}): ${match.home} ${intel.formHome.join(' ') || '–'}${hs} · ${match.away} ${intel.formAway.join(' ') || '–'}${as}.`,
     )
   }
   const tipInj = intel.injuries.filter((i) => i.severity !== 'duty')
@@ -104,9 +104,9 @@ function intelNotes(match: MatchRow): string[] {
           `${i.name} (${i.team}, ${i.detail}, ${i.severity === 'out' ? 'lång frånvaro' : i.severity === 'doubt' ? 'osäker' : 'mindre'})`,
       )
       .join('; ')
-    notes.push(`Tipprelevant frånvaro (FotMob): ${list}.`)
-  } else if (intel.fotmobMatchId) {
-    notes.push('Inga tipprelevanta skador/avstängningar i FotMob.')
+    notes.push(`Tipprelevant frånvaro: ${list}.`)
+  } else if (intel.fotmobMatchId || intel.sofaEventId) {
+    notes.push('Inga tipprelevanta skador/avstängningar i underlaget.')
   }
   const duty = intel.injuries.filter((i) => i.severity === 'duty')
   if (duty.length) {

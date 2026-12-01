@@ -1,4 +1,5 @@
 import { flipSign, teamsMatch } from './normalize'
+import { fetchSofaEnrichment, mergeSofaIntoIntel } from './sofascore'
 import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 const PROXY = '/api/fotmob'
@@ -117,6 +118,7 @@ function emptyIntel(note: string): MatchIntel {
     formationHome: null,
     formationAway: null,
     fotmobMatchId: null,
+    sofaEventId: null,
   }
 }
 
@@ -318,8 +320,12 @@ export async function attachIntel(matches: MatchRow[]): Promise<MatchRow[]> {
   async function worker() {
     while (queue.length) {
       const m = queue.shift()!
-      // Still fetch intel for finished matches if we have a kickoff — useful for learning UI
-      const intel = await fetchMatchIntel(m)
+      // FotMob first; SofaScore enriches (never replaces SvS fixtures)
+      const fotmob = await fetchMatchIntel(m)
+      const sofa = await fetchSofaEnrichment(m)
+      const intel = fotmob
+        ? mergeSofaIntoIntel(fotmob, sofa)
+        : mergeSofaIntoIntel(emptyIntel('Ingen FotMob-data.'), sofa)
       out.push({ ...m, intel })
     }
   }

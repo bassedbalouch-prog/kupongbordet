@@ -51,6 +51,8 @@ export type MatchIntel = {
   formationHome: string | null
   formationAway: string | null
   fotmobMatchId: number | null
+  /** SofaScore event id when enrichment found a matching fixture. */
+  sofaEventId?: number | null
 }
 
 export type MatchRow = {

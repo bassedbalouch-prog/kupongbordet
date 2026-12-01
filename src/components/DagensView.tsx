@@ -271,6 +271,7 @@ function MatchBrief({ a }: { a: MatchAnalysis }) {
         {i.weather
           ? ` · Väder ${i.weather}${i.temperature != null ? `, ${i.temperature}°` : ''}`
           : ''}
+        {i.sofaNote ? ` · ${i.sofaNote}` : ''}
       </p>
       {(i.injuriesHome.length > 0 || i.injuriesAway.length > 0) && (
         <p className="muted small">
