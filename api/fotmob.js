@@ -1,3 +1,10 @@
+import {
+  fotmobSignPath,
+  fotmobUpstreamHeaders,
+  noteClockSkewFromResponse,
+  refreshFotmobAuthConstants,
+} from '../shared/fotmobAuth.mjs'
+
 const UPSTREAM = 'https://www.fotmob.com'
 
 export default async function handler(req, res) {
@@ -17,14 +24,21 @@ export default async function handler(req, res) {
     const params = new URLSearchParams(qs.startsWith('?') ? qs.slice(1) : qs)
     params.delete('path')
     const cleanQs = params.toString() ? `?${params}` : ''
-    const target = `${UPSTREAM}${sub}${cleanQs}`
-    const upstream = await fetch(target, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent':
-          'Mozilla/5.0 (compatible; KupongbordetPersonal/1.0)',
-      },
+    const apiPath = fotmobSignPath(`${sub}${cleanQs}`)
+    const target = `${UPSTREAM}${apiPath}`
+
+    await refreshFotmobAuthConstants()
+    let upstream = await fetch(target, {
+      headers: fotmobUpstreamHeaders(apiPath),
     })
+    if (upstream.status === 401) {
+      noteClockSkewFromResponse(upstream)
+      await refreshFotmobAuthConstants()
+      upstream = await fetch(target, {
+        headers: fotmobUpstreamHeaders(apiPath),
+      })
+    }
+
     const buf = Buffer.from(await upstream.arrayBuffer())
     res.statusCode = upstream.status
     res.setHeader(
@@ -33,6 +47,9 @@ export default async function handler(req, res) {
     )
     res.setHeader('Cache-Control', 'public, max-age=90')
     res.setHeader('Access-Control-Allow-Origin', '*')
+    if (upstream.headers.get('x-mas-rejected')) {
+      res.setHeader('x-fotmob-mas-rejected', upstream.headers.get('x-mas-rejected'))
+    }
     res.end(buf)
   } catch (err) {
     res.statusCode = 502

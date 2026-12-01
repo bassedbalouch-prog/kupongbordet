@@ -409,12 +409,12 @@ export async function runDagensAnalysis(
   log.push({
     step: 'OBSERVERA',
     lines: [
-      `Datum ${dateLabel} (${ymd}). ${all.length} matcher i FotMob-flödet; ${euroCount} med stark Europa-prioritet.`,
+      `Datum ${dateLabel} (${ymd}). ${all.length} matcher (${all[0]?.source ?? 'fotmob'}-flöde); ${euroCount} med stark Europa-prioritet.`,
       `Kandidatpool ${candidatesFx.length} (max ${DAGENS_MAX} efter filter): ${candidatesFx
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Källa: FotMob matches/details + SofaScore (form/H2H/frånvaro) via proxy. Inga gissningar utan data.',
+      'Källa: FotMob (x-mas-proxy) + SofaScore (fallback schema / form/H2H). Inga gissningar utan data.',
     ],
   })
 

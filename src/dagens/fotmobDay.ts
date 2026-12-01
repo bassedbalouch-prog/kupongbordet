@@ -63,8 +63,7 @@ type FmDayLeague = {
   matches?: FmDayMatch[]
 }
 
-export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
-  const date = ymd ?? todayYmdStockholm()
+async function fetchFotmobDayFixtures(date: string): Promise<DayFixture[]> {
   const day = await fetchJson<{ leagues?: FmDayLeague[] }>(
     `/api/data/matches?date=${date}`,
   )
@@ -92,6 +91,7 @@ export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
         scoreHome: m.home.score ?? null,
         scoreAway: m.away.score ?? null,
         priority: pri,
+        source: 'fotmob',
       })
     }
   }
@@ -100,6 +100,23 @@ export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
     return (a.kickoffIso || '').localeCompare(b.kickoffIso || '')
   })
   return out
+}
+
+export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
+  const date = ymd ?? todayYmdStockholm()
+  try {
+    return await fetchFotmobDayFixtures(date)
+  } catch (err) {
+    // FotMob day feed may 401 without x-mas; prefer SofaScore schedule
+    const { fetchSofaDayFixtures } = await import('./sofaDay')
+    try {
+      const sofa = await fetchSofaDayFixtures(date)
+      if (sofa.length) return sofa
+    } catch {
+      /* rethrow original */
+    }
+    throw err
+  }
 }
 
 function nowIso(): string {
@@ -198,7 +215,49 @@ function parseForm(
   }
 }
 
+function emptyDayIntel(
+  fixture: DayFixture,
+  sources: FactSource[],
+  note?: string,
+): DayIntel {
+  return {
+    fixture,
+    formHome: [],
+    formAway: [],
+    formGoalsHome: [],
+    formGoalsAway: [],
+    h2hScores: [],
+    injuriesHome: [],
+    injuriesAway: [],
+    formationHome: null,
+    formationAway: null,
+    referee: null,
+    refereeYellowPerMatch: null,
+    weather: null,
+    temperature: null,
+    goalsForHome: null,
+    goalsAgainstHome: null,
+    goalsForAway: null,
+    goalsAgainstAway: null,
+    yellowPerMatchHome: null,
+    yellowPerMatchAway: null,
+    foulsPerMatchHome: null,
+    foulsPerMatchAway: null,
+    tablePosHome: null,
+    tablePosAway: null,
+    sources: note
+      ? [...sources, src('FotMob matchDetails', note)]
+      : sources,
+  }
+}
+
 export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
+  if (fixture.source === 'sofascore') {
+    return emptyDayIntel(fixture, [
+      src('SofaScore schedule', `event ${fixture.fotmobId}`),
+    ], 'Hoppar FotMob matchDetails (fixture från SofaScore).')
+  }
+
   const sources: FactSource[] = [
     src('FotMob matches', `date fixture ${fixture.fotmobId}`),
   ]

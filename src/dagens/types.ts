@@ -27,6 +27,7 @@ export type FactSource = {
 }
 
 export type DayFixture = {
+  /** FotMob match id, or SofaScore event id when source is sofascore. */
   fotmobId: number
   home: string
   away: string
@@ -41,6 +42,8 @@ export type DayFixture = {
   scoreHome: number | null
   scoreAway: number | null
   priority: number
+  /** Fixture list origin — SofaScore used when FotMob day feed is blocked. */
+  source?: 'fotmob' | 'sofascore'
 }
 
 export type DayIntel = {

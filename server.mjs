@@ -9,6 +9,12 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  fotmobSignPath,
+  fotmobUpstreamHeaders,
+  noteClockSkewFromResponse,
+  refreshFotmobAuthConstants,
+} from './shared/fotmobAuth.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.join(__dirname, 'dist')
@@ -57,6 +63,37 @@ async function proxy(req, res, upstreamBase, subpath) {
   }
 }
 
+async function proxyFotmob(req, res, subpath) {
+  const apiPath = fotmobSignPath(subpath)
+  const url = `https://www.fotmob.com${apiPath}`
+  try {
+    await refreshFotmobAuthConstants()
+    let upstream = await fetch(url, {
+      headers: fotmobUpstreamHeaders(apiPath),
+    })
+    if (upstream.status === 401) {
+      noteClockSkewFromResponse(upstream)
+      await refreshFotmobAuthConstants()
+      upstream = await fetch(url, {
+        headers: fotmobUpstreamHeaders(apiPath),
+      })
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer())
+    send(res, upstream.status, buf, {
+      'Content-Type':
+        upstream.headers.get('content-type') || 'application/json',
+      'Cache-Control': 'public, max-age=90',
+    })
+  } catch (err) {
+    send(
+      res,
+      502,
+      JSON.stringify({ error: String(err) }),
+      { 'Content-Type': 'application/json' },
+    )
+  }
+}
+
 function serveStatic(req, res) {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0])
   let filePath = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath)
@@ -80,8 +117,11 @@ const server = http.createServer((req, res) => {
     proxy(req, res, 'https://api.spela.svenskaspel.se', url.slice('/api/svs'.length))
     return
   }
-  if (url.startsWith('/api/fotmob/')) {
-    proxy(req, res, 'https://www.fotmob.com', url.slice('/api/fotmob'.length))
+  if (url.startsWith('/api/fotmob/') || url.startsWith('/api/fotmob?')) {
+    const sub = url.startsWith('/api/fotmob/')
+      ? url.slice('/api/fotmob'.length)
+      : url.slice('/api/fotmob'.length)
+    proxyFotmob(req, res, sub)
     return
   }
   if (url.startsWith('/api/sofascore/')) {
