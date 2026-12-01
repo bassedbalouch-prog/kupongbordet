@@ -69,6 +69,18 @@ function mergeH2H(
   }
 }
 
+function sofaSourceLine(intel: NonNullable<MatchRow['intel']>): string | null {
+  const parts = intel.sourceNote.split('·').map((s) => s.trim())
+  const sofa = parts.find((p) => /^SofaScore\b/i.test(p))
+  if (sofa) return sofa.startsWith('SofaScore') ? sofa : `SofaScore ${sofa}`
+  if (/SofaScore/i.test(intel.source)) {
+    return intel.sofaEventId
+      ? `SofaScore event ${intel.sofaEventId}`
+      : 'SofaScore anropad (ingen event-id).'
+  }
+  return null
+}
+
 function intelNotes(match: MatchRow): string[] {
   const intel = match.intel
   const notes: string[] = []
@@ -76,6 +88,8 @@ function intelNotes(match: MatchRow): string[] {
     notes.push('Lagunderlag (FotMob/SofaScore) inte inläst för den här matchen.')
     return notes
   }
+  const sofaLine = sofaSourceLine(intel)
+  if (sofaLine) notes.push(sofaLine)
   notes.push(intel.sourceNote)
   if (intel.formationHome || intel.formationAway) {
     notes.push(
@@ -121,7 +135,7 @@ function intelNotes(match: MatchRow): string[] {
     const c = { '1': 0, X: 0, '2': 0 } as Record<Sign, number>
     for (const m of intel.h2h) c[m.result] += 1
     notes.push(
-      `FotMob H2H (orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
+      `H2H (${intel.source}, orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
     )
   }
   const fb = buildFootballContext(match)
@@ -144,9 +158,10 @@ function formLean(match: MatchRow): {
   const a = intel.formAway
   const hs = intel.formScoreHome
   const as = intel.formScoreAway
+  const src = intel.source || 'FotMob'
   const note =
     h.length || a.length
-      ? `Form (FotMob, viktad): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs.toFixed(1)})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as.toFixed(1)})` : ''}.`
+      ? `Form (${src}, viktad): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs.toFixed(1)})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as.toFixed(1)})` : ''}.`
       : null
 
   let lean: Sign | null = null
@@ -167,15 +182,16 @@ function sideFormWeak(match: MatchRow, side: Sign): string | null {
   const score = side === '1' ? intel.formScoreHome : intel.formScoreAway
   if (form.length < 4) return null
   const team = side === '1' ? match.home : match.away
+  const src = intel.source || 'FotMob'
   const wins = form.filter((r) => r === 'W').length
   if (wins === 0) {
-    return `${team} har ingen seger i de ${form.length} senaste (FotMob).`
+    return `${team} har ingen seger i de ${form.length} senaste (${src}).`
   }
   if (score != null && score < -1) {
-    return `${team} har svag viktad form ${score.toFixed(1)} (${form.join(' ')}, FotMob).`
+    return `${team} har svag viktad form ${score.toFixed(1)} (${form.join(' ')}, ${src}).`
   }
   if (wins <= 1 && form.filter((r) => r === 'L').length >= 2) {
-    return `${team} har svag form (${form.join(' ')}, FotMob).`
+    return `${team} har svag form (${form.join(' ')}, ${src}).`
   }
   return null
 }
@@ -286,7 +302,7 @@ function coverFor(
 }
 
 /**
- * Tip engine: ZERO odds/folk. H2H + FotMob injuries/form (+ optional learn bias).
+ * Tip engine: ZERO odds/folk. H2H + FotMob/SofaScore injuries/form (+ optional learn bias).
  */
 export function decideTip(
   match: MatchRow,
@@ -299,10 +315,13 @@ export function decideTip(
   const h2h = mergeH2H(localH2H, match.intel)
   const form = formLean(match)
   const football = buildFootballContext(match)
+  const srcLabel = match.intel?.source || 'FotMob'
 
   steps.push(
-    'Tips styrs av H2H/minne och FotMob (skador/form/vila/liga) — odds används inte i tippvalet.',
+    'Tips styrs av H2H/minne och FotMob+SofaScore (skador/form/vila/liga) — odds används inte i tippvalet.',
   )
+  const sofaLine = match.intel ? sofaSourceLine(match.intel) : null
+  if (sofaLine) steps.push(sofaLine)
 
   if (bias?.preferHedge && bias.spikeHitRate != null) {
     steps.push(
@@ -314,7 +333,7 @@ export function decideTip(
   for (const n of football.notes.slice(0, 3)) steps.push(n)
 
   if (h2h.meetings === 0) {
-    steps.push('Inga H2H-möten (minne/FotMob) för dessa lag.')
+    steps.push(`Inga H2H-möten (minne/${srcLabel}) för dessa lag.`)
   } else {
     steps.push(
       `${h2h.meetings} H2H-möten: 1×${h2h.counts['1']}, X×${h2h.counts.X}, 2×${h2h.counts['2']}` +
@@ -336,7 +355,7 @@ export function decideTip(
   } else if (form.lean) {
     anchor = form.lean
     steps.push(
-      `Ankare från form (FotMob): ${anchor} (gap ${form.gap.toFixed(1)}).`,
+      `Ankare från form (${srcLabel}): ${anchor} (gap ${form.gap.toFixed(1)}).`,
     )
   } else if (football.lean) {
     anchor = football.lean
@@ -361,7 +380,7 @@ export function decideTip(
 
   if (inj.count) {
     steps.push(
-      `Frånvaro på ankaret (${inj.count}, belastning ${inj.weight}): ${inj.names.join(', ') || '–'} (FotMob).`,
+      `Frånvaro på ankaret (${inj.count}, belastning ${inj.weight}): ${inj.names.join(', ') || '–'} (${srcLabel}).`,
     )
   }
   if (injOpp.count && injOpp.weight >= inj.weight + 2) {

@@ -411,11 +411,16 @@ export function mergeSofaIntoIntel(
   base: MatchIntel,
   sofa: SofaEnrichment,
 ): MatchIntel {
+  const combinedSource =
+    base.fotmobMatchId || /fotmob/i.test(base.source)
+      ? 'FotMob+SofaScore'
+      : 'SofaScore'
+
   if (!sofa.ok) {
     return {
       ...base,
-      // Still mark SofaScore attempted so UI/sources show the label.
-      source: base.fotmobMatchId ? 'FotMob+SofaScore' : base.source,
+      // Always mark SofaScore attempted so tip UI/sources show the label.
+      source: combinedSource,
       sourceNote: `${base.sourceNote} · ${sofa.note}`,
     }
   }
@@ -427,9 +432,7 @@ export function mergeSofaIntoIntel(
   const formAway = useSofaFormAway ? sofa.formAway : base.formAway
   return {
     ...base,
-    source: base.fotmobMatchId
-      ? 'FotMob+SofaScore'
-      : 'SofaScore',
+    source: combinedSource,
     sourceNote: `${base.sourceNote} · ${sofa.note}`,
     formHome,
     formAway,

@@ -142,7 +142,7 @@ export default function App() {
         setMemory(merged)
         if (notes.length) setLearnNotes(notes)
 
-        // Enrich with FotMob injuries / form / H2H (public source; never invent)
+        // Enrich with FotMob + SofaScore in parallel (public sources; never invent)
         setIntelState('loading')
         try {
           const [euroI, strykI] = await Promise.all([

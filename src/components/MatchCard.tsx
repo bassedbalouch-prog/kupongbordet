@@ -111,15 +111,10 @@ export function MatchCard({
                     : 'FotMob'}
               </h4>
               <ul className="intel-list">
-                {notes.slice(0, 5).map((n) => (
+                {notes.slice(0, 6).map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
-              {intel?.sofaEventId ? (
-                <p className="muted small">
-                  SofaScore event {intel.sofaEventId}
-                </p>
-              ) : null}
               {intel?.injuries?.length ? (
                 <ul className="injury-list">
                   {intel.injuries
