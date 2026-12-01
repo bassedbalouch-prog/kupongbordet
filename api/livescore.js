@@ -1,4 +1,4 @@
-import { fetchSofascoreUpstream } from '../shared/sofascoreUpstream.mjs'
+import { fetchLivescoreUpstream } from '../shared/livescoreUpstream.mjs'
 
 export default async function handler(req, res) {
   try {
@@ -7,8 +7,8 @@ export default async function handler(req, res) {
     else if (Array.isArray(req.query.path)) sub = req.query.path.join('/')
     else {
       const u = req.url || ''
-      const i = u.indexOf('/api/sofascore')
-      sub = i >= 0 ? u.slice(i + '/api/sofascore'.length).split('?')[0] : ''
+      const i = u.indexOf('/api/livescore')
+      sub = i >= 0 ? u.slice(i + '/api/livescore'.length).split('?')[0] : ''
     }
     if (!sub.startsWith('/')) sub = '/' + sub
     const qs = (req.url || '').includes('?')
@@ -17,15 +17,15 @@ export default async function handler(req, res) {
     const params = new URLSearchParams(qs.startsWith('?') ? qs.slice(1) : qs)
     params.delete('path')
     const cleanQs = params.toString() ? `?${params}` : ''
-    const { status, buf, contentType } = await fetchSofascoreUpstream(
+    const { status, buf, contentType } = await fetchLivescoreUpstream(
       `${sub}${cleanQs}`,
     )
     res.statusCode = status
     res.setHeader('Content-Type', contentType || 'application/json')
     res.setHeader('Cache-Control', 'public, max-age=90')
     res.setHeader('Access-Control-Allow-Origin', '*')
-    if (status === 403) {
-      res.setHeader('x-sofascore-blocked', '1')
+    if (status === 403 || status === 429) {
+      res.setHeader('x-livescore-blocked', '1')
     }
     res.end(buf)
   } catch (err) {

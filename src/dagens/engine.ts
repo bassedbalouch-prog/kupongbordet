@@ -11,7 +11,7 @@ import {
   stockholmDateLabel,
   todayYmdStockholm,
 } from './fotmobDay'
-import { fetchDayIntelWithSofa } from './sofaEnrich'
+import { fetchDayIntelWithLive } from './liveEnrich'
 import type {
   DagensReport,
   DayIntel,
@@ -414,15 +414,15 @@ export async function runDagensAnalysis(
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Källa: FotMob + SofaScore i parallell (form/H2H/frånvaro). Schema-fallback till SofaScore om FotMob day feed faller. Inga gissningar utan data.',
+      'Källa: FotMob + LiveScore i parallell (form/lineups/frånvaro). Schema-fallback till LiveScore om FotMob day feed faller. Inga gissningar utan data.',
     ],
   })
 
-  onProgress?.('Samlar fakta per match (FotMob + SofaScore parallellt)…')
+  onProgress?.('Samlar fakta per match (FotMob + LiveScore parallellt)…')
   const intels: DayIntel[] = []
   for (const fx of candidatesFx) {
     try {
-      intels.push(await fetchDayIntelWithSofa(fx, fetchDayIntel))
+      intels.push(await fetchDayIntelWithLive(fx, fetchDayIntel))
     } catch (err) {
       onProgress?.(
         `Hoppar ${fx.home}–${fx.away}: ${err instanceof Error ? err.message : String(err)}`,
@@ -432,7 +432,7 @@ export async function runDagensAnalysis(
 
   const observeExtra = intels.slice(0, 3).map((i) => {
     const f = i.fixture
-    return `${f.home}–${f.away}: form ${i.formHome.join('')}/${i.formAway.join('')}; H2H ${i.h2hScores.length}; domare ${i.referee ?? 'saknas'}; SofaScore ${i.sofaNote ?? '–'}.`
+    return `${f.home}–${f.away}: form ${i.formHome.join('')}/${i.formAway.join('')}; H2H ${i.h2hScores.length}; domare ${i.referee ?? 'saknas'}; LiveScore ${i.liveNote ?? '–'}.`
   })
   if (observeExtra.length) {
     log[0].lines.push(...observeExtra.slice(0, 2))
@@ -451,7 +451,7 @@ export async function runDagensAnalysis(
             `${a.intel.fixture.home}: spik ${a.markets.spik.pick} ${a.markets.spik.pct ?? '–'} %, U3.5 ${a.markets.maal.pct ?? '–'} %.`,
         )
         .join(' '),
-      'Fakta = FotMob + SofaScore (form/H2H/frånvaro); tolkning = gap, Poisson U3.5, kort-blend. Inga odds/folk.',
+      'Fakta = FotMob + LiveScore (form/lineups/frånvaro); tolkning = gap, Poisson U3.5, kort-blend. Inga odds/folk.',
     ],
   })
 
@@ -535,11 +535,11 @@ export async function runDagensAnalysis(
     ],
   })
 
-  // SofaScore lines first so they never drop under the display cap.
-  const sofaLines = selected.map((a) => {
+  // LiveScore lines first so they never drop under the display cap.
+  const liveLines = selected.map((a) => {
     const f = a.intel.fixture
     const fromSources = a.intel.sources.filter((s) =>
-      /^SofaScore/i.test(s.label),
+      /^LiveScore/i.test(s.label),
     )
     if (fromSources.length) {
       return fromSources.map(
@@ -547,19 +547,19 @@ export async function runDagensAnalysis(
           `${s.label} · ${f.home}–${f.away}${s.note ? `: ${s.note}` : ''}`,
       )
     }
-    if (a.intel.sofaNote) {
-      return [`SofaScore · ${f.home}–${f.away}: ${a.intel.sofaNote}`]
+    if (a.intel.liveNote) {
+      return [`LiveScore · ${f.home}–${f.away}: ${a.intel.liveNote}`]
     }
-    return [`SofaScore · ${f.home}–${f.away}: ej anropad`]
+    return [`LiveScore · ${f.home}–${f.away}: ej anropad`]
   })
   const fotmobLines = selected.flatMap((a) =>
     a.intel.sources
-      .filter((s) => !/^SofaScore/i.test(s.label))
+      .filter((s) => !/^LiveScore/i.test(s.label))
       .map((s) => `${s.label} @ ${s.at}${s.note ? ` (${s.note})` : ''}`),
   )
   const sourcesSummary = [
     `FotMob matches ${ymd}`,
-    ...sofaLines.flat(),
+    ...liveLines.flat(),
     ...fotmobLines,
   ]
   const seen = new Set<string>()

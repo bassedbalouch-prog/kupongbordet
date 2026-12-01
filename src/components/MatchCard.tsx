@@ -104,10 +104,10 @@ export function MatchCard({
           {notes.length > 0 && (
             <div className="intel-block">
               <h4>
-                {intel?.source?.includes('SofaScore')
-                  ? 'FotMob + SofaScore'
-                  : intel?.source === 'SofaScore'
-                    ? 'SofaScore'
+                {intel?.source?.includes('LiveScore')
+                  ? 'FotMob + LiveScore'
+                  : intel?.source === 'LiveScore'
+                    ? 'LiveScore'
                     : 'FotMob'}
               </h4>
               <ul className="intel-list">

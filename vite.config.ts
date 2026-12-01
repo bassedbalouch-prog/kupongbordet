@@ -69,15 +69,14 @@ export default defineConfig({
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
-      '/api/sofascore': {
-        target: 'https://www.sofascore.com',
+      '/api/livescore': {
+        target: 'https://prod-cdn-public-api.livescore.com',
         changeOrigin: true,
         secure: true,
-        rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
+        rewrite: (p) => p.replace(/^\/api\/livescore/, ''),
         headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          Origin: 'https://www.sofascore.com',
-          Referer: 'https://www.sofascore.com/',
+          Origin: 'https://www.livescore.com',
+          Referer: 'https://www.livescore.com/',
         },
       },
     },
@@ -98,15 +97,14 @@ export default defineConfig({
         secure: true,
         rewrite: (p) => p.replace(/^\/api\/fotmob/, ''),
       },
-      '/api/sofascore': {
-        target: 'https://www.sofascore.com',
+      '/api/livescore': {
+        target: 'https://prod-cdn-public-api.livescore.com',
         changeOrigin: true,
         secure: true,
-        rewrite: (p) => p.replace(/^\/api\/sofascore/, ''),
+        rewrite: (p) => p.replace(/^\/api\/livescore/, ''),
         headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          Origin: 'https://www.sofascore.com',
-          Referer: 'https://www.sofascore.com/',
+          Origin: 'https://www.livescore.com',
+          Referer: 'https://www.livescore.com/',
         },
       },
     },

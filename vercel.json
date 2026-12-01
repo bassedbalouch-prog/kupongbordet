@@ -4,7 +4,7 @@
   "rewrites": [
     { "source": "/api/svs/:path*", "destination": "/api/svs?path=/:path*" },
     { "source": "/api/fotmob/:path*", "destination": "/api/fotmob?path=/:path*" },
-    { "source": "/api/sofascore/:path*", "destination": "/api/sofascore?path=/:path*" },
+    { "source": "/api/livescore/:path*", "destination": "/api/livescore?path=/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [

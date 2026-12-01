@@ -3,7 +3,7 @@
  * Static + API proxies (CORS):
  *  /api/svs/*       → api.spela.svenskaspel.se/*
  *  /api/fotmob/*    → www.fotmob.com/*
- *  /api/sofascore/* → www/api.sofascore.com/*
+ *  /api/livescore/* → prod-cdn-public-api.livescore.com/*
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -124,25 +124,25 @@ const server = http.createServer((req, res) => {
     proxyFotmob(req, res, sub)
     return
   }
-  if (url.startsWith('/api/sofascore/')) {
-    proxySofa(req, res, url.slice('/api/sofascore'.length))
+  if (url.startsWith('/api/livescore/')) {
+    proxyLive(req, res, url.slice('/api/livescore'.length))
     return
   }
   serveStatic(req, res)
 })
 
-async function proxySofa(req, res, subpath) {
+async function proxyLive(req, res, subpath) {
   try {
-    const { fetchSofascoreUpstream } = await import(
-      './shared/sofascoreUpstream.mjs'
+    const { fetchLivescoreUpstream } = await import(
+      './shared/livescoreUpstream.mjs'
     )
-    const { status, buf, contentType } = await fetchSofascoreUpstream(subpath)
+    const { status, buf, contentType } = await fetchLivescoreUpstream(subpath)
     /** @type {Record<string, string>} */
     const headers = {
       'Content-Type': contentType || 'application/json',
       'Cache-Control': 'public, max-age=90',
     }
-    if (status === 403) headers['x-sofascore-blocked'] = '1'
+    if (status === 403 || status === 429) headers['x-livescore-blocked'] = '1'
     send(res, status, buf, headers)
   } catch (err) {
     send(

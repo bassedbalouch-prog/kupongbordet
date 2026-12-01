@@ -27,7 +27,7 @@ export type FactSource = {
 }
 
 export type DayFixture = {
-  /** FotMob match id, or SofaScore event id when source is sofascore. */
+  /** FotMob match id, or LiveScore event id when source is livescore. */
   fotmobId: number
   home: string
   away: string
@@ -42,8 +42,8 @@ export type DayFixture = {
   scoreHome: number | null
   scoreAway: number | null
   priority: number
-  /** Fixture list origin — SofaScore used when FotMob day feed is blocked. */
-  source?: 'fotmob' | 'sofascore'
+  /** Fixture list origin — LiveScore used when FotMob day feed is blocked. */
+  source?: 'fotmob' | 'livescore'
 }
 
 export type DayIntel = {
@@ -73,9 +73,9 @@ export type DayIntel = {
   tablePosHome: number | null
   tablePosAway: number | null
   sources: FactSource[]
-  /** SofaScore enrichment note (additive). */
-  sofaNote?: string | null
-  sofaEventId?: number | null
+  /** LiveScore enrichment note (additive). */
+  liveNote?: string | null
+  liveEventId?: string | null
 }
 
 export type MarketAssessment = {

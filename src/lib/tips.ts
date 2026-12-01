@@ -69,14 +69,14 @@ function mergeH2H(
   }
 }
 
-function sofaSourceLine(intel: NonNullable<MatchRow['intel']>): string | null {
+function liveSourceLine(intel: NonNullable<MatchRow['intel']>): string | null {
   const parts = intel.sourceNote.split('·').map((s) => s.trim())
-  const sofa = parts.find((p) => /^SofaScore\b/i.test(p))
-  if (sofa) return sofa.startsWith('SofaScore') ? sofa : `SofaScore ${sofa}`
-  if (/SofaScore/i.test(intel.source)) {
-    return intel.sofaEventId
-      ? `SofaScore event ${intel.sofaEventId}`
-      : 'SofaScore anropad (ingen event-id).'
+  const live = parts.find((p) => /^LiveScore\b/i.test(p))
+  if (live) return live.startsWith('LiveScore') ? live : `LiveScore ${live}`
+  if (/LiveScore/i.test(intel.source)) {
+    return intel.liveEventId
+      ? `LiveScore event ${intel.liveEventId}`
+      : 'LiveScore anropad (ingen event-id).'
   }
   return null
 }
@@ -85,15 +85,15 @@ function intelNotes(match: MatchRow): string[] {
   const intel = match.intel
   const notes: string[] = []
   if (!intel) {
-    notes.push('Lagunderlag (FotMob/SofaScore) inte inläst för den här matchen.')
+    notes.push('Lagunderlag (FotMob/LiveScore) inte inläst för den här matchen.')
     return notes
   }
-  const sofaLine = sofaSourceLine(intel)
-  if (sofaLine) notes.push(sofaLine)
+  const liveLine = liveSourceLine(intel)
+  if (liveLine) notes.push(liveLine)
   notes.push(intel.sourceNote)
   if (intel.formationHome || intel.formationAway) {
     notes.push(
-      `Formation: ${match.home} ${intel.formationHome ?? '–'} · ${match.away} ${intel.formationAway ?? '–'} (FotMob).`,
+      `Formation: ${match.home} ${intel.formationHome ?? '–'} · ${match.away} ${intel.formationAway ?? '–'} (${intel.source}).`,
     )
   }
   if (intel.formHome.length || intel.formAway.length) {
@@ -119,7 +119,7 @@ function intelNotes(match: MatchRow): string[] {
       )
       .join('; ')
     notes.push(`Tipprelevant frånvaro: ${list}.`)
-  } else if (intel.fotmobMatchId || intel.sofaEventId) {
+  } else if (intel.fotmobMatchId || intel.liveEventId) {
     notes.push('Inga tipprelevanta skador/avstängningar i underlaget.')
   }
   const duty = intel.injuries.filter((i) => i.severity === 'duty')
@@ -302,7 +302,7 @@ function coverFor(
 }
 
 /**
- * Tip engine: ZERO odds/folk. H2H + FotMob/SofaScore injuries/form (+ optional learn bias).
+ * Tip engine: ZERO odds/folk. H2H + FotMob/LiveScore injuries/form (+ optional learn bias).
  */
 export function decideTip(
   match: MatchRow,
@@ -318,10 +318,10 @@ export function decideTip(
   const srcLabel = match.intel?.source || 'FotMob'
 
   steps.push(
-    'Tips styrs av H2H/minne och FotMob+SofaScore (skador/form/vila/liga) — odds används inte i tippvalet.',
+    'Tips styrs av H2H/minne och FotMob+LiveScore (skador/form/vila/liga) — odds används inte i tippvalet.',
   )
-  const sofaLine = match.intel ? sofaSourceLine(match.intel) : null
-  if (sofaLine) steps.push(sofaLine)
+  const liveLine = match.intel ? liveSourceLine(match.intel) : null
+  if (liveLine) steps.push(liveLine)
 
   if (bias?.preferHedge && bias.spikeHitRate != null) {
     steps.push(

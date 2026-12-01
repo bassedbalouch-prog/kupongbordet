@@ -1,9 +1,9 @@
 /**
- * Cloudflare Worker: static PWA + CORS proxies for SvS, FotMob (x-mas), SofaScore.
+ * Cloudflare Worker: static PWA + CORS proxies for SvS, FotMob (x-mas), LiveScore.
  */
 const SVS = 'https://api.spela.svenskaspel.se'
 const FOTMOB = 'https://www.fotmob.com'
-// SofaScore hosts resolved inside proxySofa (www then api)
+// LiveScore hosts resolved inside proxyLive
 
 // FotMob x-mas fallbacks (refreshed from live _app when possible)
 let FOO = 'production:209cc7cf6914ff1861d761c688b4e41373288c51'
@@ -160,10 +160,10 @@ export default {
       const sub = url.pathname.slice('/api/fotmob'.length) + url.search
       return proxyFotmob(request, sub)
     }
-    if (url.pathname.startsWith('/api/sofascore/')) {
+    if (url.pathname.startsWith('/api/livescore/')) {
       const sub =
-        url.pathname.slice('/api/sofascore'.length) + url.search
-      return proxySofa(request, sub)
+        url.pathname.slice('/api/livescore'.length) + url.search
+      return proxyLive(request, sub)
     }
 
     if (env.ASSETS) {
@@ -255,19 +255,19 @@ async function proxyFotmob(request, sub) {
   }
 }
 
-async function proxySofa(request, sub) {
+async function proxyLive(request, sub) {
   const path = sub.startsWith('/') ? sub : `/${sub}`
   const hosts = [
-    'https://www.sofascore.com',
-    'https://api.sofascore.com',
+    'https://prod-cdn-public-api.livescore.com',
+    'https://prod-cdn-mev-api.livescore.com',
+    'https://prod-public-api.livescore.com',
   ]
   const headers = {
     Accept: 'application/json',
     'User-Agent':
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    'X-Requested-With': 'XMLHttpRequest',
-    Origin: 'https://www.sofascore.com',
-    Referer: 'https://www.sofascore.com/',
+    Origin: 'https://www.livescore.com',
+    Referer: 'https://www.livescore.com/',
   }
   try {
     let last = null
@@ -281,17 +281,19 @@ async function proxySofa(request, sub) {
       last = upstream
       buf = await upstream.arrayBuffer()
       if (upstream.status === 200 && buf.byteLength > 0) break
-      if (upstream.status !== 403 && upstream.status !== 429) break
+      if (upstream.status !== 403 && upstream.status !== 429 && upstream.status !== 503) break
     }
     const status = last?.status ?? 502
-    return new Response(buf ?? JSON.stringify({ error: 'SofaScore unreachable' }), {
+    return new Response(buf ?? JSON.stringify({ error: 'LiveScore unreachable' }), {
       status,
       headers: {
         'Content-Type':
           last?.headers.get('content-type') || 'application/json',
         'Cache-Control': 'public, max-age=90',
         'Access-Control-Allow-Origin': '*',
-        ...(status === 403 ? { 'x-sofascore-blocked': '1' } : {}),
+        ...(status === 403 || status === 429
+          ? { 'x-livescore-blocked': '1' }
+          : {}),
       },
     })
   } catch (err) {

@@ -62,7 +62,7 @@ export function DagensView({ onBack }: Props) {
       <p className="lede">
         Egen analytikermotor (OBSERVERA→ANPASSA). Max 8 EU-matcher som klarar
         kvalitetskraven — hellre färre än svaga. Marknader var för sig. FotMob +
-        SofaScore.
+        LiveScore.
       </p>
 
       <div className="dagens-toolbar">
@@ -272,7 +272,7 @@ function MatchBrief({ a }: { a: MatchAnalysis }) {
         {i.weather
           ? ` · Väder ${i.weather}${i.temperature != null ? `, ${i.temperature}°` : ''}`
           : ''}
-        {i.sofaNote ? ` · ${i.sofaNote}` : ''}
+        {i.liveNote ? ` · ${i.liveNote}` : ''}
       </p>
       {(i.injuriesHome.length > 0 || i.injuriesAway.length > 0) && (
         <p className="muted small">

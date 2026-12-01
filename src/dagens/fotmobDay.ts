@@ -107,11 +107,11 @@ export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
   try {
     return await fetchFotmobDayFixtures(date)
   } catch (err) {
-    // FotMob day feed may 401 without x-mas; prefer SofaScore schedule
-    const { fetchSofaDayFixtures } = await import('./sofaDay')
+    // FotMob day feed may 401 without x-mas; prefer LiveScore schedule
+    const { fetchLiveDayFixtures } = await import('./liveDay')
     try {
-      const sofa = await fetchSofaDayFixtures(date)
-      if (sofa.length) return sofa
+      const live = await fetchLiveDayFixtures(date)
+      if (live.length) return live
     } catch {
       /* rethrow original */
     }
@@ -252,10 +252,10 @@ function emptyDayIntel(
 }
 
 export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
-  if (fixture.source === 'sofascore') {
+  if (fixture.source === 'livescore') {
     return emptyDayIntel(fixture, [
-      src('SofaScore schedule', `event ${fixture.fotmobId}`),
-    ], 'Hoppar FotMob matchDetails (fixture från SofaScore).')
+      src('LiveScore schedule', `event ${fixture.fotmobId}`),
+    ], 'Hoppar FotMob matchDetails (fixture från LiveScore).')
   }
 
   const sources: FactSource[] = [
