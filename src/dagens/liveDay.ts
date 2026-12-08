@@ -1,5 +1,5 @@
 /**
- * LiveScore scheduled fixtures for Dagens (fallback when FotMob day feed fails).
+ * LiveScore scheduled fixtures — primary Dagens day list (popular/EU first).
  */
 import { leaguePriority } from './leagues'
 import type { DayFixture } from './types'
@@ -41,10 +41,16 @@ type LsEvent = {
 type LsStage = {
   Sid?: string
   Snm?: string
+  Scd?: string
   Cnm?: string
   Ccd?: string
+  CompN?: string
+  CompId?: string
   Events?: LsEvent[]
 }
+
+/** Minimum priority to keep in the European/popular pool (drops AFC/EFL Trophy). */
+export const LIVE_POPULAR_MIN = 50
 
 export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
   const tz = stockholmTzOffsetHours()
@@ -59,13 +65,16 @@ export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
   const out: DayFixture[] = []
   for (const st of data.Stages ?? []) {
     const leagueName = st.Snm ?? 'Okänd liga'
-    const ccode = (st.Ccd ?? '').toUpperCase()
-    const leagueId = Number(st.Sid) || 0
-    const pri = leaguePriority(leagueId, leagueName, ccode || st.Cnm || '')
+    const competitionName = st.CompN || st.Cnm || ''
+    const ccode = (st.Ccd || st.Cnm || '').toUpperCase()
+    const leagueId = Number(st.CompId || st.Sid) || 0
+    const pri = leaguePriority(leagueId, leagueName, ccode, competitionName)
     for (const ev of st.Events ?? []) {
       const home = ev.T1?.[0]?.Nm
       const away = ev.T2?.[0]?.Nm
       if (!home || !away || ev.Eid == null) continue
+      // Skip youth sides even inside senior comps
+      if (/\b(u19|u21|u23)\b/i.test(`${home} ${away}`)) continue
       const eps = (ev.Eps ?? '').toUpperCase()
       if (eps === 'CANC' || eps === 'POST' || eps === 'ABAN') continue
       const finished = eps === 'FT' || eps === 'AET' || eps === 'AP'
@@ -80,7 +89,9 @@ export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
         homeId: Number(ev.T1?.[0]?.ID) || 0,
         awayId: Number(ev.T2?.[0]?.ID) || 0,
         leagueId,
-        leagueName,
+        leagueName: competitionName
+          ? `${competitionName}: ${leagueName}`
+          : leagueName,
         countryCode: ccode,
         kickoffIso: esdToIso(ev.Esd),
         started,

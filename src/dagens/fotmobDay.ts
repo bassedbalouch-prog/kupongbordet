@@ -102,21 +102,21 @@ async function fetchFotmobDayFixtures(date: string): Promise<DayFixture[]> {
   return out
 }
 
+/**
+ * Dagens fixture list: LiveScore ONLY as primary (popular/EU first).
+ * FotMob is not used to fill weak AFC/EFL Trophy when LiveScore has big games.
+ * FotMob still enriches match intel after selection.
+ */
 export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
   const date = ymd ?? todayYmdStockholm()
+  const { fetchLiveDayFixtures } = await import('./liveDay')
   try {
-    return await fetchFotmobDayFixtures(date)
-  } catch (err) {
-    // FotMob day feed may 401 without x-mas; prefer LiveScore schedule
-    const { fetchLiveDayFixtures } = await import('./liveDay')
-    try {
-      const live = await fetchLiveDayFixtures(date)
-      if (live.length) return live
-    } catch {
-      /* rethrow original */
-    }
-    throw err
+    const live = await fetchLiveDayFixtures(date)
+    if (live.length) return live
+  } catch {
+    /* fall through to FotMob only if LiveScore empty/fails */
   }
+  return fetchFotmobDayFixtures(date)
 }
 
 function nowIso(): string {
@@ -401,13 +401,17 @@ export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
 /** Candidate pool before quality filters (enough to often reach max 8 survivors). */
 export const DAGENS_CANDIDATE_POOL = 20
 
-/** Pick top N European-first fixtures still worth analyzing (not finished). */
+/** Pick top N popular/EU fixtures still worth analyzing (not finished). */
 export function pickCandidateFixtures(
   all: DayFixture[],
   limit = DAGENS_CANDIDATE_POOL,
 ): DayFixture[] {
-  const open = all.filter((f) => !f.finished && f.priority >= 40)
-  // Prefer European pool; only fall back to all open if EU is thin
-  const pool = open.length >= 8 ? open : all.filter((f) => !f.finished)
-  return pool.slice(0, limit)
+  // Hard floor 50: keeps UCL/big-5; drops AFC/EFL Trophy/national league filler
+  const popular = all.filter((f) => !f.finished && f.priority >= 50)
+  if (popular.length > 0) return popular.slice(0, limit)
+  // Only if no popular games at all — still prefer highest priority open games
+  return all
+    .filter((f) => !f.finished)
+    .sort((a, b) => b.priority - a.priority)
+    .slice(0, limit)
 }

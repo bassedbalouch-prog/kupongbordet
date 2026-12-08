@@ -409,16 +409,16 @@ export async function runDagensAnalysis(
   log.push({
     step: 'OBSERVERA',
     lines: [
-      `Datum ${dateLabel} (${ymd}). ${all.length} matcher (${all[0]?.source ?? 'fotmob'}-flöde); ${euroCount} med stark Europa-prioritet.`,
+      `Datum ${dateLabel} (${ymd}). ${all.length} matcher (${all[0]?.source ?? 'livescore'}-urval); ${euroCount} med stark Europa/popular-prioritet.`,
       `Kandidatpool ${candidatesFx.length} (max ${DAGENS_MAX} efter filter): ${candidatesFx
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Källa: FotMob + LiveScore i parallell (form/lineups/frånvaro). Schema-fallback till LiveScore om FotMob day feed faller. Inga gissningar utan data.',
+      'Urval: LiveScore (populära EU-matcher först). FotMob berikar intel efter val — ingen AFC/EFL Trophy-fyllnad. Inga gissningar utan data.',
     ],
   })
 
-  onProgress?.('Samlar fakta per match (FotMob + LiveScore parallellt)…')
+  onProgress?.('Samlar fakta per match (LiveScore-urval + FotMob/LiveScore-intel)…')
   const intels: DayIntel[] = []
   for (const fx of candidatesFx) {
     try {
