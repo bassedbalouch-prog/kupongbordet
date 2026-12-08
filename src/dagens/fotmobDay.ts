@@ -2,7 +2,8 @@
  * FotMob fetch for Dagens matcher only.
  * Does not import tip-engine fotmob/attachIntel.
  */
-import { leaguePriority } from './leagues'
+import { isBannedCompetition } from './leagues'
+import { teamsMatch } from '../lib/normalize'
 import type { DayFixture, DayIntel, FactSource } from './types'
 
 const PROXY = '/api/fotmob'
@@ -63,60 +64,15 @@ type FmDayLeague = {
   matches?: FmDayMatch[]
 }
 
-async function fetchFotmobDayFixtures(date: string): Promise<DayFixture[]> {
-  const day = await fetchJson<{ leagues?: FmDayLeague[] }>(
-    `/api/data/matches?date=${date}`,
-  )
-  const out: DayFixture[] = []
-  for (const lg of day.leagues ?? []) {
-    const leagueId = lg.id ?? 0
-    const leagueName = lg.name ?? 'Okänd liga'
-    const ccode = (lg.ccode ?? '').toUpperCase()
-    const pri = leaguePriority(leagueId, leagueName, ccode)
-    for (const m of lg.matches ?? []) {
-      if (m.status?.cancelled) continue
-      const kickoffIso = m.status?.utcTime ?? ''
-      out.push({
-        fotmobId: m.id,
-        home: m.home.name,
-        away: m.away.name,
-        homeId: m.home.id,
-        awayId: m.away.id,
-        leagueId,
-        leagueName,
-        countryCode: ccode,
-        kickoffIso,
-        started: !!m.status?.started,
-        finished: !!m.status?.finished,
-        scoreHome: m.home.score ?? null,
-        scoreAway: m.away.score ?? null,
-        priority: pri,
-        source: 'fotmob',
-      })
-    }
-  }
-  out.sort((a, b) => {
-    if (b.priority !== a.priority) return b.priority - a.priority
-    return (a.kickoffIso || '').localeCompare(b.kickoffIso || '')
-  })
-  return out
-}
-
 /**
- * Dagens fixture list: LiveScore ONLY as primary (popular/EU first).
- * FotMob is not used to fill weak AFC/EFL Trophy when LiveScore has big games.
- * FotMob still enriches match intel after selection.
+ * Dagens fixture list: LiveScore ONLY.
+ * Never pad from FotMob day feed (that pulled in AFC/EFL Trophy).
+ * FotMob still enriches match intel after selection via name lookup.
  */
 export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
   const date = ymd ?? todayYmdStockholm()
   const { fetchLiveDayFixtures } = await import('./liveDay')
-  try {
-    const live = await fetchLiveDayFixtures(date)
-    if (live.length) return live
-  } catch {
-    /* fall through to FotMob only if LiveScore empty/fails */
-  }
-  return fetchFotmobDayFixtures(date)
+  return fetchLiveDayFixtures(date)
 }
 
 function nowIso(): string {
@@ -251,16 +207,89 @@ function emptyDayIntel(
   }
 }
 
+async function resolveFotmobMatchId(fixture: DayFixture): Promise<{
+  matchId: number | null
+  homeId: number
+  awayId: number
+  note: string
+}> {
+  if (fixture.source !== 'livescore' && fixture.fotmobId > 0) {
+    return {
+      matchId: fixture.fotmobId,
+      homeId: fixture.homeId,
+      awayId: fixture.awayId,
+      note: `date fixture ${fixture.fotmobId}`,
+    }
+  }
+  // LiveScore event ids ≠ FotMob ids — resolve by team names on FotMob day feed
+  const ymd =
+    (fixture.kickoffIso || '').slice(0, 10).replace(/-/g, '') ||
+    todayYmdStockholm()
+  const dates = [
+    ymd,
+    stockholmYmd(new Date(Date.UTC(
+      Number(ymd.slice(0, 4)),
+      Number(ymd.slice(4, 6)) - 1,
+      Number(ymd.slice(6, 8)) - 1,
+    ))),
+    stockholmYmd(new Date(Date.UTC(
+      Number(ymd.slice(0, 4)),
+      Number(ymd.slice(4, 6)) - 1,
+      Number(ymd.slice(6, 8)) + 1,
+    ))),
+  ]
+  for (const date of dates) {
+    try {
+      const day = await fetchJson<{ leagues?: FmDayLeague[] }>(
+        `/api/data/matches?date=${date}`,
+      )
+      for (const lg of day.leagues ?? []) {
+        for (const m of lg.matches ?? []) {
+          const same =
+            teamsMatch(m.home.name, fixture.home) &&
+            teamsMatch(m.away.name, fixture.away)
+          const flip =
+            teamsMatch(m.home.name, fixture.away) &&
+            teamsMatch(m.away.name, fixture.home)
+          if (!same && !flip) continue
+          return {
+            matchId: m.id,
+            homeId: same ? m.home.id : m.away.id,
+            awayId: same ? m.away.id : m.home.id,
+            note: `resolved LiveScore→FotMob matchId ${m.id}`,
+          }
+        }
+      }
+    } catch {
+      /* try next date */
+    }
+  }
+  return {
+    matchId: null,
+    homeId: fixture.homeId,
+    awayId: fixture.awayId,
+    note: `ingen FotMob-id för ${fixture.home}–${fixture.away}`,
+  }
+}
+
 export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
-  if (fixture.source === 'livescore') {
-    return emptyDayIntel(fixture, [
-      src('LiveScore schedule', `event ${fixture.fotmobId}`),
-    ], 'Hoppar FotMob matchDetails (fixture från LiveScore).')
+  const resolved = await resolveFotmobMatchId(fixture)
+  const sources: FactSource[] = [
+    src(
+      fixture.source === 'livescore' ? 'LiveScore schedule' : 'FotMob matches',
+      fixture.source === 'livescore'
+        ? `event ${fixture.fotmobId}; ${resolved.note}`
+        : resolved.note,
+    ),
+  ]
+  if (resolved.matchId == null) {
+    return emptyDayIntel(
+      fixture,
+      sources,
+      'Ingen FotMob matchDetails — LiveScore-form/lineups används om tillgängligt.',
+    )
   }
 
-  const sources: FactSource[] = [
-    src('FotMob matches', `date fixture ${fixture.fotmobId}`),
-  ]
   const details = await fetchJson<{
     content?: {
       lineup?: {
@@ -306,8 +335,8 @@ export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
       }
       table?: { teams?: unknown }
     }
-  }>(`/api/data/matchDetails?matchId=${fixture.fotmobId}`)
-  sources.push(src('FotMob matchDetails', `matchId ${fixture.fotmobId}`))
+  }>(`/api/data/matchDetails?matchId=${resolved.matchId}`)
+  sources.push(src('FotMob matchDetails', `matchId ${resolved.matchId}`))
 
   const content = details.content ?? {}
   const lu = content.lineup
@@ -345,10 +374,10 @@ export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
   try {
     const [ht, at] = await Promise.all([
       fetchJson<{ stats?: { teams?: unknown } }>(
-        `/api/data/teams?id=${fixture.homeId}`,
+        `/api/data/teams?id=${resolved.homeId}`,
       ),
       fetchJson<{ stats?: { teams?: unknown } }>(
-        `/api/data/teams?id=${fixture.awayId}`,
+        `/api/data/teams?id=${resolved.awayId}`,
       ),
     ])
     homeSeason = readTeamSeason(ht.stats?.teams)
@@ -401,17 +430,32 @@ export async function fetchDayIntel(fixture: DayFixture): Promise<DayIntel> {
 /** Candidate pool before quality filters (enough to often reach max 8 survivors). */
 export const DAGENS_CANDIDATE_POOL = 20
 
-/** Pick top N popular/EU fixtures still worth analyzing (not finished). */
+/** Elite floor: UCL/UEL/UECL + top-5 (~90+). Never pad with junk. */
+export const DAGENS_ELITE_MIN = 90
+/** Secondary floor only when no elite slate exists today. */
+export const DAGENS_STRONG_MIN = 85
+
+/** Pick top N elite EU fixtures. Prefer fewer than padding with lower comps. */
 export function pickCandidateFixtures(
   all: DayFixture[],
   limit = DAGENS_CANDIDATE_POOL,
 ): DayFixture[] {
-  // Hard floor 50: keeps UCL/big-5; drops AFC/EFL Trophy/national league filler
-  const popular = all.filter((f) => !f.finished && f.priority >= 50)
-  if (popular.length > 0) return popular.slice(0, limit)
-  // Only if no popular games at all — still prefer highest priority open games
-  return all
-    .filter((f) => !f.finished)
-    .sort((a, b) => b.priority - a.priority)
-    .slice(0, limit)
+  const open = all
+    .filter(
+      (f) =>
+        !f.finished &&
+        f.priority > 0 &&
+        !isBannedCompetition(f.leagueName, '', f.home, f.away),
+    )
+    .sort((a, b) => {
+      if (b.priority !== a.priority) return b.priority - a.priority
+      return (a.kickoffIso || '').localeCompare(b.kickoffIso || '')
+    })
+
+  const elite = open.filter((f) => f.priority >= DAGENS_ELITE_MIN)
+  if (elite.length > 0) return elite.slice(0, limit)
+
+  // No UCL/top-5 slate — allow other strong EU (e.g. Eredivisie), still no junk
+  const strong = open.filter((f) => f.priority >= DAGENS_STRONG_MIN)
+  return strong.slice(0, limit)
 }

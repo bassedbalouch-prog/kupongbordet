@@ -80,9 +80,26 @@ const EURO_CCODES = new Set([
   'UKRAINE',
 ])
 
-/** Weak / non-target competitions — never fill Dagens with these when big games exist. */
+/** Hard-banned competitions — never appear in Dagens selection. */
+const BAN_RE =
+  /\b(efl trophy|papa john'?s?\s*trophy|football league trophy|afc champions(?:\s*league)?(?:\s*elite|\s*two)?|afc cup|afc champions league two|asian champions|u-?19|u-?21|u-?23|youth|women|liga f|a-liga women|womens|women'?s|reserves|friendl)/i
+
+/** Soft-demote (low score) — lower leagues / non-EU. */
 const DEMOTE_RE =
-  /\b(efl trophy|papa john|football league trophy|afc champions|afc cup|asian champions|concacaf|conmebol|libertadores|sudamericana|mls|liga mx|china|japan j1|k league|saudi|qatar|uae|egypt|botswana|jamaica|south africa|national league|isthmian|northern premier|southern league|u19|u21|u23|youth|women|liga f|a-liga women|womens|women's|reserves|friendl)/i
+  /\b(concacaf|conmebol|libertadores|sudamericana|mls|liga mx|china|japan j1|k league|saudi|qatar|uae|egypt|botswana|jamaica|south africa|national league|isthmian|northern premier|southern league)/i
+
+/** True if competition must never enter Dagens candidate/selected lists. */
+export function isBannedCompetition(
+  leagueName: string,
+  competitionName = '',
+  home = '',
+  away = '',
+): boolean {
+  const blob = `${leagueName} ${competitionName} ${home} ${away}`
+  if (BAN_RE.test(blob)) return true
+  if (/\b(u19|u21|u23)\b/i.test(`${home} ${away}`)) return true
+  return false
+}
 
 const UCL_RE =
   /champions league(?!\s*two)|uefa champions|^league stage$/i
@@ -126,6 +143,7 @@ export function leaguePriority(
   const blob = `${name} ${comp}`.trim()
   const country = countryToken(countryCode)
 
+  if (isBannedCompetition(name, comp)) return 0
   if (DEMOTE_RE.test(blob) || DEMOTE_RE.test(country)) return 8
 
   if (TOP_EURO_IDS[leagueId] != null) return TOP_EURO_IDS[leagueId]

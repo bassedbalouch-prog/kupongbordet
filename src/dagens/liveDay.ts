@@ -1,7 +1,7 @@
 /**
  * LiveScore scheduled fixtures — primary Dagens day list (popular/EU first).
  */
-import { leaguePriority } from './leagues'
+import { isBannedCompetition, leaguePriority } from './leagues'
 import type { DayFixture } from './types'
 
 const PROXY = '/api/livescore'
@@ -49,9 +49,6 @@ type LsStage = {
   Events?: LsEvent[]
 }
 
-/** Minimum priority to keep in the European/popular pool (drops AFC/EFL Trophy). */
-export const LIVE_POPULAR_MIN = 50
-
 export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
   const tz = stockholmTzOffsetHours()
   const res = await fetch(
@@ -68,13 +65,11 @@ export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
     const competitionName = st.CompN || st.Cnm || ''
     const ccode = (st.Ccd || st.Cnm || '').toUpperCase()
     const leagueId = Number(st.CompId || st.Sid) || 0
-    const pri = leaguePriority(leagueId, leagueName, ccode, competitionName)
     for (const ev of st.Events ?? []) {
       const home = ev.T1?.[0]?.Nm
       const away = ev.T2?.[0]?.Nm
       if (!home || !away || ev.Eid == null) continue
-      // Skip youth sides even inside senior comps
-      if (/\b(u19|u21|u23)\b/i.test(`${home} ${away}`)) continue
+      if (isBannedCompetition(leagueName, competitionName, home, away)) continue
       const eps = (ev.Eps ?? '').toUpperCase()
       if (eps === 'CANC' || eps === 'POST' || eps === 'ABAN') continue
       const finished = eps === 'FT' || eps === 'AET' || eps === 'AP'
@@ -82,6 +77,8 @@ export async function fetchLiveDayFixtures(ymd: string): Promise<DayFixture[]> {
         finished ||
         (!!eps && eps !== 'NS' && eps !== 'SCHEDULED' && eps !== 'TBD')
       const eidNum = Number(ev.Eid)
+      const pri = leaguePriority(leagueId, leagueName, ccode, competitionName)
+      if (pri <= 0) continue
       out.push({
         fotmobId: Number.isFinite(eidNum) ? eidNum : 0,
         home,

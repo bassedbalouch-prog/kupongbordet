@@ -264,11 +264,22 @@ function deathCondition(intel: DayIntel, markets: MatchAnalysis['markets']): {
       reason: 'inga robusta marknader',
     }
   }
-  if (f.priority < 40) {
+  if (f.priority < 85) {
     return {
-      death: 'Utanför Europa-prioritet utan stark marknad.',
+      death: 'Utanför topp-Europa (UCL/UEL/UECL/toppligor) — underkänns.',
       reject: true,
       reason: 'låg tävlingsprioritet',
+    }
+  }
+  if (
+    /efl trophy|afc champions|\bu19\b|\bu21\b|\bu23\b|women/i.test(
+      `${f.leagueName} ${f.home} ${f.away}`,
+    )
+  ) {
+    return {
+      death: 'Bannlyst tävling (EFL Trophy/AFC/ungdom/dam).',
+      reject: true,
+      reason: 'bannlyst tävling',
     }
   }
   return {
@@ -414,7 +425,7 @@ export async function runDagensAnalysis(
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Urval: LiveScore (populära EU-matcher först). FotMob berikar intel efter val — ingen AFC/EFL Trophy-fyllnad. Inga gissningar utan data.',
+      'Urval: LiveScore-only. UCL/UEL/UECL/top-5 först; EFL Trophy/AFC/ungdom bannlysta. Hellre färre än 8 än utfyllnad. FotMob berikar intel efter val.',
     ],
   })
 
