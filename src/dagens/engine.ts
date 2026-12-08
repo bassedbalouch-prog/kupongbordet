@@ -4,7 +4,9 @@
  * Does not use tip/memory/shape/reduce logic.
  */
 import {
+  DAGENS_BUILD,
   DAGENS_CANDIDATE_POOL,
+  DAGENS_ELITE_MIN,
   fetchDayFixtures,
   fetchDayIntel,
   pickCandidateFixtures,
@@ -412,20 +414,23 @@ export async function runDagensAnalysis(
   const generatedAt = new Date().toISOString()
   const log: ProcessLogEntry[] = []
 
-  onProgress?.('Hämtar dagens matcher…')
+  onProgress?.('Hämtar dagens matcher från LiveScore…')
   const all = await fetchDayFixtures(ymd)
   const candidatesFx = pickCandidateFixtures(all, DAGENS_CANDIDATE_POOL)
-  const euroCount = all.filter((f) => f.priority >= 55).length
+  const eliteCount = all.filter((f) => f.priority >= DAGENS_ELITE_MIN).length
+  const srcTag = all.every((f) => f.source === 'livescore')
+    ? 'LiveScore'
+    : `MIXED:${all[0]?.source ?? '?'}`
 
   log.push({
     step: 'OBSERVERA',
     lines: [
-      `Datum ${dateLabel} (${ymd}). ${all.length} matcher (${all[0]?.source ?? 'livescore'}-urval); ${euroCount} med stark Europa/popular-prioritet.`,
-      `Kandidatpool ${candidatesFx.length} (max ${DAGENS_MAX} efter filter): ${candidatesFx
+      `BUILD ${DAGENS_BUILD}. Datum ${dateLabel} (${ymd}). LiveScore ${all.length} matcher efter ban-filter; ${eliteCount} elite (UCL/UEL/top-5). Källa=${srcTag} (aldrig FotMob-dagslista).`,
+      `Kandidatpool ${candidatesFx.length} (max ${DAGENS_MAX}, hellre färre): ${candidatesFx
         .slice(0, 8)
         .map((f) => `${f.home}–${f.away} (${f.leagueName})`)
         .join('; ') || 'inga'}${candidatesFx.length > 8 ? '…' : ''}.`,
-      'Urval: LiveScore-only. UCL/UEL/UECL/top-5 först; EFL Trophy/AFC/ungdom bannlysta. Hellre färre än 8 än utfyllnad. FotMob berikar intel efter val.',
+      'Urval: LiveScore-only. UCL/UEL/UECL/top-5 först; EFL Trophy/AFC/ungdom bannlysta. FotMob endast intel efter val — ingen junk-fyllnad.',
     ],
   })
 
@@ -569,7 +574,7 @@ export async function runDagensAnalysis(
       .map((s) => `${s.label} @ ${s.at}${s.note ? ` (${s.note})` : ''}`),
   )
   const sourcesSummary = [
-    `FotMob matches ${ymd}`,
+    `LiveScore day feed ${ymd} (BUILD ${DAGENS_BUILD})`,
     ...liveLines.flat(),
     ...fotmobLines,
   ]

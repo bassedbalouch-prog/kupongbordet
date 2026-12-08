@@ -64,15 +64,32 @@ type FmDayLeague = {
   matches?: FmDayMatch[]
 }
 
+/** Stamp shown in OBSERVERA so prod/PWA cache can be verified. */
+export const DAGENS_BUILD = '20261208c-livescore-elite'
+
 /**
  * Dagens fixture list: LiveScore ONLY.
  * Never pad from FotMob day feed (that pulled in AFC/EFL Trophy).
+ * Empty LiveScore → hard fail (prefer empty over junk).
  * FotMob still enriches match intel after selection via name lookup.
  */
 export async function fetchDayFixtures(ymd?: string): Promise<DayFixture[]> {
   const date = ymd ?? todayYmdStockholm()
   const { fetchLiveDayFixtures } = await import('./liveDay')
-  return fetchLiveDayFixtures(date)
+  let live: DayFixture[]
+  try {
+    live = await fetchLiveDayFixtures(date)
+  } catch (err) {
+    throw new Error(
+      `LiveScore day feed misslyckades (${err instanceof Error ? err.message : String(err)}). Ingen FotMob-fyllnad.`,
+    )
+  }
+  if (!live.length) {
+    throw new Error(
+      'LiveScore day feed tom — Dagens avbryts (ingen FotMob-fyllnad med AFC/EFL Trophy).',
+    )
+  }
+  return live
 }
 
 function nowIso(): string {

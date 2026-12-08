@@ -47,9 +47,26 @@ export default defineConfig({
       workbox: {
         navigateFallback: '/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        // New deploys activate on next open/reload without waiting
+        // Force clients onto new precache immediately after deploy
         skipWaiting: true,
         clientsClaim: true,
+        cleanupOutdatedCaches: true,
+        // Bust HTML so OBSERVERA/BUILD stamp is not stuck on old shell
+        runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'kb-html-20261208c',
+              networkTimeoutSeconds: 3,
+            },
+          },
+          {
+            urlPattern: /\/assets\/.*\.js$/i,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'kb-js-20261208c' },
+          },
+        ],
       },
     }),
   ],
