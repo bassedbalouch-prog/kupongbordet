@@ -1,4 +1,10 @@
-import { decideTip, forbidTwelve, sortFrame, tipRiskScore } from './tips'
+import {
+  decideTip,
+  forbidTwelve,
+  sortFrame,
+  spikSignFromFavorite,
+  tipRiskScore,
+} from './tips'
 import type { HedgeBias } from './tips'
 import { lookupH2H } from './memory'
 import type {
@@ -157,18 +163,21 @@ export function applyShape(
         ],
       }
     }
-    const fav = favoriteSign(d)
+    const fav = spikSignFromFavorite(d.favorite, d.h2h)
     return {
       ...d,
       frame: [fav] as FrameCell,
       kind: 'spik' as const,
+      favorite: fav,
       memoryInfluence:
         d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
       steps: [
         ...d.steps.filter((s) => !/Minnet bryter spiken|H2H och form/i.test(s)),
-        d.memoryInfluence === 'broke_spike'
-          ? `Underlaget ville gardera, men formkravet behåller spik ${fav}.`
-          : `Formkrav: spik (${shape.spikes} st) på ankaret ${fav} (H2H/form — inte odds).`,
+        d.favorite === 'X'
+          ? `Formkrav: spik (${shape.spikes} st) — X spikas inte, låser ${fav}.`
+          : d.memoryInfluence === 'broke_spike'
+            ? `Underlaget ville gardera, men formkravet behåller spik ${fav}.`
+            : `Formkrav: spik (${shape.spikes} st) på ankaret ${fav} (H2H/form — inte odds).`,
       ],
     }
   })

@@ -30,6 +30,39 @@ export function isTwelve(frame: FrameCell): boolean {
   )
 }
 
+/** Spik = ensam 1 eller 2. X får aldrig vara spik. */
+export function isSpikFrame(frame: FrameCell): boolean {
+  return frame.length === 1 && (frame[0] === '1' || frame[0] === '2')
+}
+
+/** Prefer 1/2 for a forced spik when the favorite is X. */
+export function spikSignFromFavorite(
+  favorite: Sign,
+  h2h: H2HSummary | null,
+): '1' | '2' {
+  if (favorite === '1' || favorite === '2') return favorite
+  if (h2h) {
+    if (h2h.counts['1'] > h2h.counts['2']) return '1'
+    if (h2h.counts['2'] > h2h.counts['1']) return '2'
+  }
+  return '1'
+}
+
+/** Rewrite sole-X cells to a half (X + side) so drafts never show Spik X. */
+export function sanitizeFrameNoSpikX(
+  cells: FrameCell[],
+  favorites?: Sign[],
+): FrameCell[] {
+  return cells.map((cell, i) => {
+    if (cell.length === 1 && cell[0] === 'X') {
+      const fav = favorites?.[i]
+      const cover = fav === '2' ? '2' : '1'
+      return sortFrame(['X', cover])
+    }
+    return cell
+  })
+}
+
 function mergeH2H(
   local: H2HSummary,
   intel: MatchIntel | null | undefined,
@@ -262,6 +295,21 @@ export function forbidTwelve(
   formUncertain: boolean,
   steps: string[],
 ): { frame: FrameCell; kind: TipDecision['kind'] } {
+  // Never allow sole X as spik — promote to half with a side cover.
+  if (frame.length === 1 && frame[0] === 'X') {
+    const cover =
+      h2h && h2h.counts['1'] !== h2h.counts['2']
+        ? h2h.counts['1'] > h2h.counts['2']
+          ? '1'
+          : '2'
+        : favorite === '1' || favorite === '2'
+          ? favorite
+          : '1'
+    const next = sortFrame(['X', cover])
+    steps.push(`X spikas inte — halvgardering ${next.join('')} i stället.`)
+    return { frame: next, kind: 'halvgardering' }
+  }
+
   if (!isTwelve(frame)) {
     const kind: TipDecision['kind'] =
       frame.length === 1
@@ -442,6 +490,7 @@ export function decideTip(
   let kind: TipDecision['kind']
 
   const spikeOk =
+    anchor !== 'X' &&
     h2hSolid &&
     formConfirms &&
     !injuryRisk &&
@@ -457,6 +506,14 @@ export function decideTip(
     kind = 'spik'
     steps.push(
       `Spik ${anchor}: H2H + form håller, utan derby/cup/skaderisk.`,
+    )
+  } else if (anchor === 'X' && riskFlags === 0 && !bias?.preferHedge) {
+    // Draw lean is never a spik — always at least half.
+    const cover = coverFor(anchor, h2h, form)
+    frame = sortFrame([anchor, cover])
+    kind = 'halvgardering'
+    steps.push(
+      `Ankare X spikas inte — halvgardering ${frame.join('')}.`,
     )
   } else if (
     injuryHeavy ||

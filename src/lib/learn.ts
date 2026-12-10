@@ -35,7 +35,9 @@ function ymdFromDraw(draw: Draw): string {
 
 function kindFromCell(cell: FrameCell): TipDecision['kind'] {
   const len = cell.length
-  return len === 1 ? 'spik' : len === 2 ? 'halvgardering' : 'helgardering'
+  if (len === 1 && (cell[0] === '1' || cell[0] === '2')) return 'spik'
+  if (len === 1) return 'halvgardering' // sole X is never spik
+  return len === 2 ? 'halvgardering' : 'helgardering'
 }
 
 /** How many matches have a final 1/X/2 result. */

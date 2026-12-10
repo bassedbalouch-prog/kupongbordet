@@ -28,6 +28,14 @@ export function MatchCard({
   const notes = decision.intelNotes ?? []
   const why = plainWhy(decision, match)
   const chips = whyChips(decision, match)
+  // Kind follows live frame (spik = sole 1/2 only — never sole X)
+  const liveKind: TipDecision['kind'] =
+    frame.length === 1 && (frame[0] === '1' || frame[0] === '2')
+      ? 'spik'
+      : frame.length === 2
+        ? 'halvgardering'
+        : 'helgardering'
+  const isSpik = liveKind === 'spik'
 
   return (
     <article className="match-card">
@@ -47,8 +55,8 @@ export function MatchCard({
           )}
         </div>
         <div className="match-badges">
-          <span className={`badge kind-${decision.kind}`}>
-            {KIND_LABEL[decision.kind]} {frame.join('')}
+          <span className={`badge kind-${liveKind}`}>
+            {KIND_LABEL[liveKind]} {frame.join('')}
           </span>
           {chips.map((c) => (
             <span key={c} className="badge mem">
@@ -62,13 +70,21 @@ export function MatchCard({
         {(['1', 'X', '2'] as Sign[]).map((s) => {
           const on = frame.includes(s)
           const odds = match.odds[s]
+          // Spik = ensam 1/2: X får inte väljas
+          const spikBlocksX = isSpik && s === 'X'
           return (
             <button
               key={s}
               type="button"
-              className={`sign-btn${on ? ' on' : ''}`}
+              className={`sign-btn${on ? ' on' : ''}${spikBlocksX ? ' blocked' : ''}`}
               onClick={() => onToggleSign(s)}
               aria-pressed={on}
+              disabled={spikBlocksX}
+              title={
+                spikBlocksX
+                  ? 'Spik kan bara vara 1 eller 2 — inte X'
+                  : undefined
+              }
             >
               <span className="sign-letter">{s}</span>
               <span className="sign-odds">

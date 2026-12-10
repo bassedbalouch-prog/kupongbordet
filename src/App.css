@@ -600,6 +600,13 @@ button {
   transform: translateY(-1px);
 }
 
+.sign-btn.blocked,
+.sign-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .sign-letter {
   font-family: var(--font-display);
   font-size: 1.25rem;

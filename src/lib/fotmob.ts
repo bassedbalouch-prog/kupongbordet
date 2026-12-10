@@ -8,7 +8,7 @@ import {
 import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 /** Tip-product PWA stamp — verify in prod JS after deploy. */
-export const TIPS_BUILD = '20261210a-livescore-first-tips'
+export const TIPS_BUILD = '20261210b-spik-no-x'
 
 const PROXY = '/api/fotmob'
 

@@ -29,7 +29,12 @@ import {
 } from './lib/storage'
 import { attachIntel } from './lib/fotmob'
 import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
-import { buildFrame, rowCount, summarizeKinds } from './lib/tips'
+import {
+  buildFrame,
+  rowCount,
+  sanitizeFrameNoSpikX,
+  summarizeKinds,
+} from './lib/tips'
 import type { LearnReport } from './lib/learn'
 import type {
   Draw,
@@ -203,9 +208,13 @@ export default function App() {
       draft.frame.length === draw.matches.length &&
       intelState !== 'ready'
 
-    const fr = useDraft
+    const raw = useDraft
       ? draft!.frame
       : nextDecisions.map((d) => d.frame)
+    const fr = sanitizeFrameNoSpikX(
+      raw,
+      nextDecisions.map((d) => d.favorite),
+    )
     setFrame(fr)
     setWeights(weightsFromConviction(draw.matches, fr, nextDecisions))
     const full = fr.reduce((n, c) => n * Math.max(c.length, 1), 1)
@@ -224,11 +233,19 @@ export default function App() {
     decisions.map((d, i) => {
       const cell = frame[i] ?? d.frame
       const len = cell.length
+      // Sole X is never a spik — treat as half until sanitized
+      const kind =
+        len === 1 && (cell[0] === '1' || cell[0] === '2')
+          ? ('spik' as const)
+          : len === 1 && cell[0] === 'X'
+            ? ('halvgardering' as const)
+            : len === 2
+              ? ('halvgardering' as const)
+              : ('helgardering' as const)
       return {
         ...d,
         frame: cell,
-        kind:
-          len === 1 ? 'spik' : len === 2 ? 'halvgardering' : 'helgardering',
+        kind,
       }
     }) as TipDecision[],
   )
@@ -315,6 +332,9 @@ export default function App() {
   function toggleSign(matchIdx: number, sign: Sign) {
     setFrame((prev) => {
       const cell = [...(prev[matchIdx] ?? [])]
+      const isSpik = cell.length === 1 && (cell[0] === '1' || cell[0] === '2')
+      // Spik: only 1 or 2 — block selecting X while locked as spik
+      if (isSpik && sign === 'X') return prev
       const i = cell.indexOf(sign)
       if (i >= 0) {
         if (cell.length === 1) return prev
@@ -324,6 +344,8 @@ export default function App() {
       }
       const order: Sign[] = ['1', 'X', '2']
       const sorted = order.filter((s) => cell.includes(s))
+      // Never leave sole X (would show as Spik X)
+      if (sorted.length === 1 && sorted[0] === 'X') return prev
       const next = prev.map((c, idx) => (idx === matchIdx ? sorted : c))
       saveDraft({
         product: draw.product,
@@ -405,7 +427,11 @@ export default function App() {
       const result = demoResults[i]
       const len = tipped.length
       const kind =
-        len === 1 ? 'spik' : len === 2 ? 'halvgardering' : 'helgardering'
+        len === 1 && (tipped[0] === '1' || tipped[0] === '2')
+          ? 'spik'
+          : len === 2 || (len === 1 && tipped[0] === 'X')
+            ? 'halvgardering'
+            : 'helgardering'
       return {
         product: draw.product,
         drawNumber: draw.drawNumber,
