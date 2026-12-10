@@ -57,14 +57,14 @@ export default defineConfig({
             urlPattern: ({ request }) => request.mode === 'navigate',
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'kb-html-20261208c',
+              cacheName: 'kb-html-20261210a',
               networkTimeoutSeconds: 3,
             },
           },
           {
             urlPattern: /\/assets\/.*\.js$/i,
             handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'kb-js-20261208c' },
+            options: { cacheName: 'kb-js-20261210a' },
           },
         ],
       },

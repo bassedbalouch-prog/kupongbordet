@@ -75,8 +75,12 @@ export function whyChips(decision: TipDecision, match?: MatchRow): string[] {
   }
   if (match?.intel?.injuries?.some((i) => i.severity === 'out' || i.severity === 'doubt'))
     chips.push('Skador')
-  if (!match?.intel?.fotmobMatchId && match?.status !== 'finished') {
-    chips.push('Saknar FotMob')
+  if (
+    match?.status !== 'finished' &&
+    !match?.intel?.liveEventId &&
+    match?.intel?.fotmobMatchId == null
+  ) {
+    chips.push('Saknar underlag')
   }
   return chips.slice(0, 3)
 }

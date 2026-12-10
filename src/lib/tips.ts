@@ -1,5 +1,5 @@
 import { buildFootballContext } from './football'
-import { injuryLoad } from './fotmob'
+import { injuryLoad, TIPS_BUILD } from './fotmob'
 import { lookupH2H } from './memory'
 import type {
   FrameCell,
@@ -69,31 +69,39 @@ function mergeH2H(
   }
 }
 
-function liveSourceLine(intel: NonNullable<MatchRow['intel']>): string | null {
+function sourceParts(
+  intel: NonNullable<MatchRow['intel']>,
+): { live: string | null; fotmob: string | null } {
   const parts = intel.sourceNote.split('·').map((s) => s.trim())
-  const live = parts.find((p) => /^LiveScore\b/i.test(p))
-  if (live) return live.startsWith('LiveScore') ? live : `LiveScore ${live}`
-  if (/LiveScore/i.test(intel.source)) {
-    return intel.liveEventId
+  const live =
+    parts.find((p) => /^LiveScore\b/i.test(p)) ??
+    (intel.liveEventId
       ? `LiveScore event ${intel.liveEventId}`
-      : 'LiveScore anropad (ingen event-id).'
-  }
-  return null
+      : /LiveScore/i.test(intel.source)
+        ? 'LiveScore anropad (ingen event-id).'
+        : null)
+  const fotmob =
+    parts.find((p) => /^FotMob\b/i.test(p) || /fotmob matchId/i.test(p)) ??
+    (intel.fotmobMatchId ? `FotMob matchId ${intel.fotmobMatchId}` : null)
+  return { live, fotmob }
 }
 
 function intelNotes(match: MatchRow): string[] {
   const intel = match.intel
   const notes: string[] = []
   if (!intel) {
-    notes.push('Lagunderlag (FotMob/LiveScore) inte inläst för den här matchen.')
+    notes.push('Lagunderlag (LiveScore/FotMob) inte inläst för den här matchen.')
     return notes
   }
-  const liveLine = liveSourceLine(intel)
-  if (liveLine) notes.push(liveLine)
-  notes.push(intel.sourceNote)
+  // Källor: LiveScore first, FotMob second when used
+  const { live, fotmob } = sourceParts(intel)
+  if (live) notes.push(live)
+  if (fotmob) notes.push(fotmob)
+  else if (!live) notes.push(intel.sourceNote)
+  const srcLabel = intel.source || 'LiveScore'
   if (intel.formationHome || intel.formationAway) {
     notes.push(
-      `Formation: ${match.home} ${intel.formationHome ?? '–'} · ${match.away} ${intel.formationAway ?? '–'} (${intel.source}).`,
+      `Formation: ${match.home} ${intel.formationHome ?? '–'} · ${match.away} ${intel.formationAway ?? '–'} (${srcLabel}).`,
     )
   }
   if (intel.formHome.length || intel.formAway.length) {
@@ -106,7 +114,7 @@ function intelNotes(match: MatchRow): string[] {
         ? ` (${intel.formScoreAway >= 0 ? '+' : ''}${intel.formScoreAway.toFixed(1)})`
         : ''
     notes.push(
-      `Form (viktad, ${intel.source}): ${match.home} ${intel.formHome.join(' ') || '–'}${hs} · ${match.away} ${intel.formAway.join(' ') || '–'}${as}.`,
+      `Form (viktad, ${srcLabel}): ${match.home} ${intel.formHome.join(' ') || '–'}${hs} · ${match.away} ${intel.formAway.join(' ') || '–'}${as}.`,
     )
   }
   const tipInj = intel.injuries.filter((i) => i.severity !== 'duty')
@@ -135,7 +143,7 @@ function intelNotes(match: MatchRow): string[] {
     const c = { '1': 0, X: 0, '2': 0 } as Record<Sign, number>
     for (const m of intel.h2h) c[m.result] += 1
     notes.push(
-      `H2H (${intel.source}, orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
+      `H2H (${srcLabel}, orienterat hemma): ${intel.h2h.length} möten · 1:${c['1']} X:${c.X} 2:${c['2']}.`,
     )
   }
   const fb = buildFootballContext(match)
@@ -158,7 +166,7 @@ function formLean(match: MatchRow): {
   const a = intel.formAway
   const hs = intel.formScoreHome
   const as = intel.formScoreAway
-  const src = intel.source || 'FotMob'
+  const src = intel.source || 'LiveScore'
   const note =
     h.length || a.length
       ? `Form (${src}, viktad): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs.toFixed(1)})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as.toFixed(1)})` : ''}.`
@@ -182,7 +190,7 @@ function sideFormWeak(match: MatchRow, side: Sign): string | null {
   const score = side === '1' ? intel.formScoreHome : intel.formScoreAway
   if (form.length < 4) return null
   const team = side === '1' ? match.home : match.away
-  const src = intel.source || 'FotMob'
+  const src = intel.source || 'LiveScore'
   const wins = form.filter((r) => r === 'W').length
   if (wins === 0) {
     return `${team} har ingen seger i de ${form.length} senaste (${src}).`
@@ -302,7 +310,7 @@ function coverFor(
 }
 
 /**
- * Tip engine: ZERO odds/folk. H2H + FotMob/LiveScore injuries/form (+ optional learn bias).
+ * Tip engine: ZERO odds/folk. H2H + LiveScore-first injuries/form (+ FotMob gaps, optional learn bias).
  */
 export function decideTip(
   match: MatchRow,
@@ -315,13 +323,16 @@ export function decideTip(
   const h2h = mergeH2H(localH2H, match.intel)
   const form = formLean(match)
   const football = buildFootballContext(match)
-  const srcLabel = match.intel?.source || 'FotMob'
+  const srcLabel = match.intel?.source || 'LiveScore'
 
   steps.push(
-    'Tips styrs av H2H/minne och FotMob+LiveScore (skador/form/vila/liga) — odds används inte i tippvalet.',
+    `Tips BUILD ${TIPS_BUILD}: LiveScore först, FotMob vid luckor (skador/form/vila/liga) — odds används inte i tippvalet.`,
   )
-  const liveLine = match.intel ? liveSourceLine(match.intel) : null
-  if (liveLine) steps.push(liveLine)
+  if (match.intel) {
+    const { live, fotmob } = sourceParts(match.intel)
+    if (live) steps.push(live)
+    if (fotmob) steps.push(fotmob)
+  }
 
   if (bias?.preferHedge && bias.spikeHitRate != null) {
     steps.push(

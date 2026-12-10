@@ -78,7 +78,8 @@ export function buildAlerts(opts: {
     const missing = draw.matches.filter(
       (m) =>
         m.status !== 'finished' &&
-        (!m.intel || m.intel.fotmobMatchId == null),
+        (!m.intel ||
+          (!m.intel.liveEventId && m.intel.fotmobMatchId == null)),
     )
     if (missing.length > 0) {
       alerts.push({
@@ -86,8 +87,8 @@ export function buildAlerts(opts: {
         tone: 'warn',
         title:
           missing.length === 1
-            ? 'En match saknar FotMob'
-            : `${missing.length} matcher saknar FotMob`,
+            ? 'En match saknar LiveScore/FotMob'
+            : `${missing.length} matcher saknar LiveScore/FotMob`,
         body: missing
           .slice(0, 3)
           .map((m) => `${String(m.nr).padStart(2, '0')} ${m.home}–${m.away}`)
@@ -100,7 +101,7 @@ export function buildAlerts(opts: {
     alerts.push({
       id: 'fotmob-err',
       tone: 'warn',
-      title: 'FotMob svarade inte',
+      title: 'LiveScore/FotMob svarade inte',
       body: 'Tipsen kör på H2H/minne tills underlaget är tillbaka.',
     })
   }

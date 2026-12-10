@@ -1,5 +1,5 @@
 /**
- * LiveScore enrichment (additive to FotMob / SvS).
+ * LiveScore enrichment — primary tip underlag for Stryk/Euro; FotMob fills gaps.
  * Never drives picks from odds/folkstreck.
  */
 import { teamsMatch } from './normalize'
@@ -409,49 +409,95 @@ function mergeInjuries(
   return [...map.values()].slice(0, 16)
 }
 
-/** Merge LiveScore into existing FotMob intel (FotMob wins when both have form). */
+/** LiveScore → MatchIntel (primary tip underlag). */
+export function liveEnrichmentToIntel(live: LiveEnrichment): MatchIntel {
+  return {
+    source: 'LiveScore',
+    sourceNote: live.note,
+    injuries: live.injuries,
+    formHome: live.formHome,
+    formAway: live.formAway,
+    formScoreHome: live.formScoreHome,
+    formScoreAway: live.formScoreAway,
+    lastMatchIsoHome: live.lastMatchIsoHome,
+    lastMatchIsoAway: live.lastMatchIsoAway,
+    h2h: live.h2h,
+    formationHome: live.formationHome,
+    formationAway: live.formationAway,
+    fotmobMatchId: null,
+    liveEventId: live.liveEventId,
+  }
+}
+
+/**
+ * FotMob only when LiveScore missed the fixture or lacks form/lineup signals.
+ * Solid LiveScore (event + form and/or lineups) → skip FotMob.
+ */
+export function liveNeedsFotmob(live: LiveEnrichment): boolean {
+  if (!live.ok || !live.liveEventId) return true
+  const formThin = live.formHome.length < 3 && live.formAway.length < 3
+  const lineupThin =
+    !live.formationHome &&
+    !live.formationAway &&
+    live.injuries.length === 0
+  return formThin || lineupThin
+}
+
+/**
+ * Merge FotMob into LiveScore-primary intel.
+ * LiveScore wins form/formation/injuries when present; FotMob fills gaps + H2H.
+ * Källor note order: LiveScore first, then FotMob.
+ */
+export function mergeFotmobIntoLive(
+  liveIntel: MatchIntel,
+  fotmob: MatchIntel,
+): MatchIntel {
+  const fotmobOk = fotmob.fotmobMatchId != null
+  if (!fotmobOk) {
+    return {
+      ...liveIntel,
+      source: liveIntel.liveEventId ? 'LiveScore' : liveIntel.source,
+      sourceNote: `${liveIntel.sourceNote} · ${fotmob.sourceNote}`,
+    }
+  }
+
+  const useFmFormHome =
+    liveIntel.formHome.length < 3 && fotmob.formHome.length >= 3
+  const useFmFormAway =
+    liveIntel.formAway.length < 3 && fotmob.formAway.length >= 3
+
+  return {
+    ...liveIntel,
+    source: liveIntel.liveEventId ? 'LiveScore+FotMob' : 'FotMob',
+    sourceNote: `${liveIntel.sourceNote} · ${fotmob.sourceNote}`,
+    formHome: useFmFormHome ? fotmob.formHome : liveIntel.formHome,
+    formAway: useFmFormAway ? fotmob.formAway : liveIntel.formAway,
+    formScoreHome: useFmFormHome
+      ? fotmob.formScoreHome
+      : (liveIntel.formScoreHome ?? fotmob.formScoreHome),
+    formScoreAway: useFmFormAway
+      ? fotmob.formScoreAway
+      : (liveIntel.formScoreAway ?? fotmob.formScoreAway),
+    lastMatchIsoHome:
+      liveIntel.lastMatchIsoHome ?? fotmob.lastMatchIsoHome,
+    lastMatchIsoAway:
+      liveIntel.lastMatchIsoAway ?? fotmob.lastMatchIsoAway,
+    h2h: liveIntel.h2h.length ? liveIntel.h2h : fotmob.h2h,
+    injuries: mergeInjuries(liveIntel.injuries, fotmob.injuries),
+    formationHome: liveIntel.formationHome ?? fotmob.formationHome,
+    formationAway: liveIntel.formationAway ?? fotmob.formationAway,
+    fotmobMatchId: fotmob.fotmobMatchId,
+  }
+}
+
+/** @deprecated Prefer liveEnrichmentToIntel + mergeFotmobIntoLive (LiveScore-first). */
 export function mergeLiveIntoIntel(
   base: MatchIntel,
   live: LiveEnrichment,
 ): MatchIntel {
-  const combinedSource =
-    base.fotmobMatchId || /fotmob/i.test(base.source)
-      ? 'FotMob+LiveScore'
-      : 'LiveScore'
-
-  if (!live.ok) {
-    return {
-      ...base,
-      source: combinedSource,
-      sourceNote: `${base.sourceNote} · ${live.note}`,
-    }
+  const liveIntel = liveEnrichmentToIntel(live)
+  if (!base.fotmobMatchId && !/fotmob/i.test(base.source)) {
+    return liveIntel
   }
-  const useLiveForm =
-    base.formHome.length < 3 && live.formHome.length >= 3
-  const useLiveFormAway =
-    base.formAway.length < 3 && live.formAway.length >= 3
-  const formHome = useLiveForm ? live.formHome : base.formHome
-  const formAway = useLiveFormAway ? live.formAway : base.formAway
-  return {
-    ...base,
-    source: combinedSource,
-    sourceNote: `${base.sourceNote} · ${live.note}`,
-    formHome,
-    formAway,
-    formScoreHome: useLiveForm
-      ? live.formScoreHome
-      : base.formScoreHome ?? live.formScoreHome,
-    formScoreAway: useLiveFormAway
-      ? live.formScoreAway
-      : base.formScoreAway ?? live.formScoreAway,
-    lastMatchIsoHome:
-      base.lastMatchIsoHome ?? live.lastMatchIsoHome,
-    lastMatchIsoAway:
-      base.lastMatchIsoAway ?? live.lastMatchIsoAway,
-    h2h: base.h2h,
-    injuries: mergeInjuries(base.injuries, live.injuries),
-    formationHome: base.formationHome ?? live.formationHome,
-    formationAway: base.formationAway ?? live.formationAway,
-    liveEventId: live.liveEventId,
-  }
+  return mergeFotmobIntoLive(liveIntel, base)
 }

@@ -104,11 +104,14 @@ export function MatchCard({
           {notes.length > 0 && (
             <div className="intel-block">
               <h4>
-                {intel?.source?.includes('LiveScore')
-                  ? 'FotMob + LiveScore'
-                  : intel?.source === 'LiveScore'
+                {intel?.source === 'LiveScore+FotMob' ||
+                intel?.source === 'FotMob+LiveScore'
+                  ? 'LiveScore + FotMob'
+                  : intel?.source?.includes('LiveScore')
                     ? 'LiveScore'
-                    : 'FotMob'}
+                    : intel?.source === 'FotMob'
+                      ? 'FotMob'
+                      : 'LiveScore'}
               </h4>
               <ul className="intel-list">
                 {notes.slice(0, 6).map((n) => (

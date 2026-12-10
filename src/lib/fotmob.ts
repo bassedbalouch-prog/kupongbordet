@@ -1,6 +1,14 @@
 import { flipSign, teamsMatch } from './normalize'
-import { fetchLiveEnrichment, mergeLiveIntoIntel } from './livescore'
+import {
+  fetchLiveEnrichment,
+  liveEnrichmentToIntel,
+  liveNeedsFotmob,
+  mergeFotmobIntoLive,
+} from './livescore'
 import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
+
+/** Tip-product PWA stamp — verify in prod JS after deploy. */
+export const TIPS_BUILD = '20261210a-livescore-first-tips'
 
 const PROXY = '/api/fotmob'
 
@@ -320,14 +328,16 @@ export async function attachIntel(matches: MatchRow[]): Promise<MatchRow[]> {
   async function worker() {
     while (queue.length) {
       const m = queue.shift()!
-      // FotMob + LiveScore in parallel (never replaces SvS fixtures)
-      const [fotmob, live] = await Promise.all([
-        fetchMatchIntel(m),
-        fetchLiveEnrichment(m),
-      ])
-      const intel = fotmob
-        ? mergeLiveIntoIntel(fotmob, live)
-        : mergeLiveIntoIntel(emptyIntel('Ingen FotMob-data.'), live)
+      // LiveScore first; FotMob only for gaps (never replaces SvS fixtures)
+      const live = await fetchLiveEnrichment(m)
+      let intel = liveEnrichmentToIntel(live)
+      if (liveNeedsFotmob(live)) {
+        const fotmob = await fetchMatchIntel(m)
+        intel = mergeFotmobIntoLive(
+          intel,
+          fotmob ?? emptyIntel('Ingen FotMob-data.'),
+        )
+      }
       out.push({ ...m, intel })
     }
   }

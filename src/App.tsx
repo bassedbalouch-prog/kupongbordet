@@ -142,7 +142,7 @@ export default function App() {
         setMemory(merged)
         if (notes.length) setLearnNotes(notes)
 
-        // Enrich with FotMob + LiveScore in parallel (public sources; never invent)
+        // Enrich LiveScore-first; FotMob only for gaps (public sources; never invent)
         setIntelState('loading')
         try {
           const [euroI, strykI] = await Promise.all([
