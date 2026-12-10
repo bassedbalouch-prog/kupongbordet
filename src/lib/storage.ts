@@ -1,3 +1,4 @@
+import { sanitizeFrameNoSpikX } from './tips'
 import type { MemoryMatch, OutcomeStat, SavedCoupon, TipDecision } from './types'
 
 const KEYS = {
@@ -74,11 +75,19 @@ export type DraftState = {
 }
 
 export function loadDraft(): DraftState | null {
-  return readJSON<DraftState | null>(KEYS.draft, null)
+  const draft = readJSON<DraftState | null>(KEYS.draft, null)
+  if (!draft?.frame?.length) return draft
+  return {
+    ...draft,
+    frame: sanitizeFrameNoSpikX(draft.frame),
+  }
 }
 
 export function saveDraft(draft: DraftState) {
-  writeJSON(KEYS.draft, draft)
+  writeJSON(KEYS.draft, {
+    ...draft,
+    frame: sanitizeFrameNoSpikX(draft.frame),
+  })
 }
 
 export function isOnboarded(): boolean {

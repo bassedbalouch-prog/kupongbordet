@@ -1,6 +1,8 @@
 import {
   decideTip,
   forbidTwelve,
+  sanitizeDecisionNoSpikX,
+  sanitizeDecisionsNoSpikX,
   sortFrame,
   spikSignFromFavorite,
   tipRiskScore,
@@ -130,55 +132,85 @@ export function applyShape(
     )
 
   const fullSet = new Set(ranked.slice(0, shape.full).map((x) => x.mi))
+  // Prefer X-favorites for half slots so spike remainder stays 1/2 when possible
+  const remaining = ranked.filter((x) => !fullSet.has(x.mi))
+  const halfOrdered = [...remaining].sort((a, b) => {
+    const aX = natural[a.mi].favorite === 'X' ? 0 : 1
+    const bX = natural[b.mi].favorite === 'X' ? 0 : 1
+    return aX - bX || a.hedge - b.hedge || b.risk - a.risk || a.mi - b.mi
+  })
   const halfSet = new Set(
-    ranked.slice(shape.full, shape.full + shape.half).map((x) => x.mi),
+    halfOrdered.slice(0, shape.half).map((x) => x.mi),
   )
 
-  return natural.map((d, mi) => {
-    const match = matches[mi]
-    if (fullSet.has(mi)) {
-      return {
-        ...d,
-        frame: ['1', 'X', '2'] as FrameCell,
-        kind: 'helgardering' as const,
-        steps: [
-          ...d.steps,
-          `Formkrav: helgardering (${shape.full} st). Riskigaste matcherna (H2H/form/skador) får 1X2.`,
-        ],
+  return sanitizeDecisionsNoSpikX(
+    natural.map((d, mi) => {
+      const match = matches[mi]
+      if (fullSet.has(mi)) {
+        return sanitizeDecisionNoSpikX({
+          ...d,
+          frame: ['1', 'X', '2'] as FrameCell,
+          kind: 'helgardering' as const,
+          steps: [
+            ...d.steps,
+            `Formkrav: helgardering (${shape.full} st). Riskigaste matcherna (H2H/form/skador) får 1X2.`,
+          ],
+        })
       }
-    }
-    if (halfSet.has(mi)) {
-      const frame = halfFrame(match, d, memory)
-      const kind =
-        frame.length >= 3 ? ('helgardering' as const) : ('halvgardering' as const)
-      return {
-        ...d,
-        frame,
-        kind,
-        steps: [
-          ...d.steps,
+      if (halfSet.has(mi)) {
+        const frame = halfFrame(match, d, memory)
+        const kind =
           frame.length >= 3
-            ? `Formkrav gav halv, men 12 med X-risk blev ${frame.join('')}.`
-            : `Formkrav: halvgardering (${shape.half} st) → ${frame.join('')}.`,
-        ],
+            ? ('helgardering' as const)
+            : ('halvgardering' as const)
+        return sanitizeDecisionNoSpikX({
+          ...d,
+          frame,
+          kind,
+          steps: [
+            ...d.steps,
+            frame.length >= 3
+              ? `Formkrav gav halv, men 12 med X-risk blev ${frame.join('')}.`
+              : `Formkrav: halvgardering (${shape.half} st) → ${frame.join('')}.`,
+          ],
+        })
       }
-    }
-    const fav = spikSignFromFavorite(d.favorite, d.h2h)
-    return {
-      ...d,
-      frame: [fav] as FrameCell,
-      kind: 'spik' as const,
-      favorite: fav,
-      memoryInfluence:
-        d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
-      steps: [
-        ...d.steps.filter((s) => !/Minnet bryter spiken|H2H och form/i.test(s)),
-        d.favorite === 'X'
-          ? `Formkrav: spik (${shape.spikes} st) — X spikas inte, låser ${fav}.`
-          : d.memoryInfluence === 'broke_spike'
-            ? `Underlaget ville gardera, men formkravet behåller spik ${fav}.`
+      // Spike remainder — never lock X as spik; drop X-anchor to halv
+      if (d.favorite === 'X') {
+        const cover = halfCover(d, 'X')
+        const frame = sortFrame(['X', cover])
+        return sanitizeDecisionNoSpikX({
+          ...d,
+          frame,
+          kind: 'halvgardering' as const,
+          memoryInfluence:
+            d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
+          steps: [
+            ...d.steps.filter(
+              (s) => !/Minnet bryter spiken|H2H och form|behåller spik/i.test(s),
+            ),
+            `Formkrav ville spika (${shape.spikes} st), men X spikas inte → halv ${frame.join('')}.`,
+          ],
+        })
+      }
+      const fav = spikSignFromFavorite(d.favorite, d.h2h)
+      return sanitizeDecisionNoSpikX({
+        ...d,
+        frame: [fav] as FrameCell,
+        kind: 'spik' as const,
+        favorite: fav,
+        memoryInfluence:
+          d.memoryInfluence === 'broke_spike' ? 'weak' : d.memoryInfluence,
+        steps: [
+          ...d.steps.filter(
+            (s) =>
+              !/Minnet bryter spiken|H2H och form|behåller spik/i.test(s),
+          ),
+          d.memoryInfluence === 'broke_spike'
+            ? `Underlaget ville gardera, men formkravet behåller spiken på ${fav}.`
             : `Formkrav: spik (${shape.spikes} st) på ankaret ${fav} (H2H/form — inte odds).`,
-      ],
-    }
-  })
+        ],
+      })
+    }),
+  )
 }

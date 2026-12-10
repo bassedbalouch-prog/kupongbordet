@@ -48,6 +48,14 @@ export function spikSignFromFavorite(
   return '1'
 }
 
+/** Cover sign when promoting sole X → half. */
+export function coverForSoleX(
+  favorite?: Sign | null,
+  h2h?: H2HSummary | null,
+): '1' | '2' {
+  return spikSignFromFavorite(favorite === '1' || favorite === '2' ? favorite : 'X', h2h ?? null)
+}
+
 /** Rewrite sole-X cells to a half (X + side) so drafts never show Spik X. */
 export function sanitizeFrameNoSpikX(
   cells: FrameCell[],
@@ -55,12 +63,52 @@ export function sanitizeFrameNoSpikX(
 ): FrameCell[] {
   return cells.map((cell, i) => {
     if (cell.length === 1 && cell[0] === 'X') {
-      const fav = favorites?.[i]
-      const cover = fav === '2' ? '2' : '1'
+      const cover = coverForSoleX(favorites?.[i] ?? null, null)
       return sortFrame(['X', cover])
     }
     return cell
   })
+}
+
+/**
+ * Hard invariant: never emit kind=spik with sole X (or any X-only frame).
+ * X-anchor → halv 1X/X2. Mislabeled multi-sign "spik" is reclassified.
+ */
+export function sanitizeDecisionNoSpikX(d: TipDecision): TipDecision {
+  const frame = sortFrame(d.frame.length ? [...d.frame] : ['1', 'X'])
+  const steps = d.steps.filter((s) => !/\bspik\s*X\b/i.test(s))
+
+  if (frame.length === 1 && frame[0] === 'X') {
+    const cover = coverForSoleX(d.favorite, d.h2h)
+    const next = sortFrame(['X', cover])
+    return {
+      ...d,
+      frame: next,
+      kind: 'halvgardering',
+      steps: [
+        ...steps,
+        `X spikas inte — halvgardering ${next.join('')} i stället.`,
+      ],
+    }
+  }
+
+  if (d.kind === 'spik') {
+    if (!isSpikFrame(frame)) {
+      const kind: TipDecision['kind'] =
+        frame.length === 2 ? 'halvgardering' : 'helgardering'
+      return { ...d, frame, kind, steps }
+    }
+    // Spik may only be sole 1 or 2
+    return { ...d, frame, favorite: frame[0] as '1' | '2', steps }
+  }
+
+  return { ...d, frame, steps }
+}
+
+export function sanitizeDecisionsNoSpikX(
+  decisions: TipDecision[],
+): TipDecision[] {
+  return decisions.map(sanitizeDecisionNoSpikX)
 }
 
 function mergeH2H(
@@ -590,7 +638,7 @@ export function decideTip(
   frame = resolved.frame
   kind = resolved.kind
 
-  return {
+  return sanitizeDecisionNoSpikX({
     frame,
     kind,
     favorite: anchor,
@@ -598,7 +646,7 @@ export function decideTip(
     steps,
     h2h: h2h.meetings ? h2h : null,
     intelNotes: notes,
-  }
+  })
 }
 
 export function buildFrame(
@@ -606,7 +654,9 @@ export function buildFrame(
   memory: MemoryMatch[],
   bias: HedgeBias | null = null,
 ): TipDecision[] {
-  return matches.map((m) => decideTip(m, memory, bias))
+  return sanitizeDecisionsNoSpikX(
+    matches.map((m) => decideTip(m, memory, bias)),
+  )
 }
 
 export function rowCount(frame: FrameCell[]): number {

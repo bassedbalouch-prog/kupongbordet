@@ -32,9 +32,11 @@ export function MatchCard({
   const liveKind: TipDecision['kind'] =
     frame.length === 1 && (frame[0] === '1' || frame[0] === '2')
       ? 'spik'
-      : frame.length === 2
+      : frame.length === 1 && frame[0] === 'X'
         ? 'halvgardering'
-        : 'helgardering'
+        : frame.length === 2
+          ? 'halvgardering'
+          : 'helgardering'
   const isSpik = liveKind === 'spik'
 
   return (

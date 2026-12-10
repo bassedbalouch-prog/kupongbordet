@@ -6,9 +6,16 @@ import type { MatchRow, TipDecision } from './types'
  */
 export function plainWhy(decision: TipDecision, match?: MatchRow): string {
   const frame = decision.frame.join('')
-  const kind =
-    decision.kind === 'spik'
-      ? `Spik ${frame}`
+  // Never label sole X as Spik — even if a stale decision.kind says so
+  const isSpik =
+    decision.kind === 'spik' &&
+    decision.frame.length === 1 &&
+    (decision.frame[0] === '1' || decision.frame[0] === '2')
+  const kind = isSpik
+    ? `Spik ${frame}`
+    : decision.frame.length === 2 ||
+        (decision.frame.length === 1 && decision.frame[0] === 'X')
+      ? `Halv ${frame}`
       : decision.kind === 'halvgardering'
         ? `Halv ${frame}`
         : `Hel ${frame}`

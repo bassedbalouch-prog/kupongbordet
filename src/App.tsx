@@ -32,6 +32,7 @@ import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
 import {
   buildFrame,
   rowCount,
+  sanitizeDecisionsNoSpikX,
   sanitizeFrameNoSpikX,
   summarizeKinds,
 } from './lib/tips'
@@ -102,10 +103,10 @@ export default function App() {
 
   const decisions = useMemo(() => {
     const bias = hedgeBias.preferHedge ? hedgeBias : null
-    if (shapeParsed.shape) {
-      return applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
-    }
-    return buildFrame(draw.matches, usableMemory, bias)
+    const raw = shapeParsed.shape
+      ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
+      : buildFrame(draw.matches, usableMemory, bias)
+    return sanitizeDecisionsNoSpikX(raw)
   }, [draw, usableMemory, shapeParsed.shape, hedgeBias])
 
   const [frame, setFrame] = useState<FrameCell[]>(() =>
@@ -260,10 +261,15 @@ export default function App() {
 
   function applyProposal() {
     const bias = hedgeBias.preferHedge ? hedgeBias : null
-    const nextDecisions = shapeParsed.shape
-      ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
-      : buildFrame(draw.matches, usableMemory, bias)
-    const next = nextDecisions.map((d) => d.frame)
+    const nextDecisions = sanitizeDecisionsNoSpikX(
+      shapeParsed.shape
+        ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
+        : buildFrame(draw.matches, usableMemory, bias),
+    )
+    const next = sanitizeFrameNoSpikX(
+      nextDecisions.map((d) => d.frame),
+      nextDecisions.map((d) => d.favorite),
+    )
     setFrame(next)
     setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
     saveDraft({
@@ -285,8 +291,13 @@ export default function App() {
     setHalfText('')
     setFullText('')
     const bias = hedgeBias.preferHedge ? hedgeBias : null
-    const nextDecisions = buildFrame(draw.matches, usableMemory, bias)
-    const next = nextDecisions.map((d) => d.frame)
+    const nextDecisions = sanitizeDecisionsNoSpikX(
+      buildFrame(draw.matches, usableMemory, bias),
+    )
+    const next = sanitizeFrameNoSpikX(
+      nextDecisions.map((d) => d.frame),
+      nextDecisions.map((d) => d.favorite),
+    )
     setFrame(next)
     const w = weightsFromConviction(draw.matches, next, nextDecisions)
     setWeights(w)
