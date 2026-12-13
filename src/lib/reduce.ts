@@ -147,36 +147,59 @@ export function rowFromSelectedParts(
   return w
 }
 
-/**
- * Snap a row onto the current frame: unselected signs = 0,
- * selected signs keep relative mass and sum to 100.
- */
-export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
-  const ordered = orderedAllowed(allowed)
-  if (!ordered.length) return emptyWeights()
+function rowIsFloored(row: WeightRow, ordered: Sign[]): boolean {
+  if (ordered.length === 0) return SIGNS.every((s) => (row[s] ?? 0) === 0)
   if (ordered.length === 1) {
-    const w = emptyWeights()
-    w[ordered[0]] = 100
-    return w
+    return (
+      row[ordered[0]] === 100 &&
+      SIGNS.every((s) => ordered.includes(s) || (row[s] ?? 0) === 0) &&
+      SIGNS.reduce((a, s) => a + (row[s] ?? 0), 0) === 100
+    )
   }
-  const mass = ordered.map((s) => Math.max(0, Math.round(Number(row[s]) || 0)))
-  const total = mass.reduce((a, b) => a + b, 0)
-  if (total <= 0) return rowFromSelectedParts(ordered, ordered.map(() => 1))
-
   const outsideClean = SIGNS.every(
     (s) => ordered.includes(s) || (row[s] ?? 0) === 0,
   )
-  const alreadyValid =
-    outsideClean &&
-    total === 100 &&
-    mass.every((v) => v >= MIN_SELECTED_PCT)
-  if (alreadyValid) {
-    const w = emptyWeights()
-    ordered.forEach((s, i) => {
-      w[s] = mass[i]
-    })
+  const selectedOk = ordered.every((s) => {
+    const v = row[s]
+    return Number.isInteger(v) && v >= MIN_SELECTED_PCT && v <= 100 - MIN_SELECTED_PCT
+  })
+  const sum = ordered.reduce((a, s) => a + (row[s] ?? 0), 0)
+  const halvOk =
+    ordered.length !== 2 || ordered.every((s) => row[s] > 0 && row[s] < 100)
+  return outsideClean && selectedOk && halvOk && sum === 100
+}
+
+/**
+ * Force a row onto the frame rules:
+ * unselected = 0, selected sum to 100, every halv/hel sign at least 10.
+ * Halv X2 / 1X / 12 never stays 100/0 or 0/100.
+ */
+export function enforceWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
+  const ordered = orderedAllowed(allowed)
+  const w = emptyWeights()
+  if (!ordered.length) return w
+  if (ordered.length === 1) {
+    w[ordered[0]] = 100
     return w
   }
+
+  const mass = ordered.map((s) =>
+    Math.max(0, Math.round(Number(row?.[s]) || 0)),
+  )
+  const total = mass.reduce((a, b) => a + b, 0)
+  const current = emptyWeights()
+  ordered.forEach((s, i) => {
+    current[s] = mass[i]
+  })
+  const outsideClean = SIGNS.every(
+    (s) => ordered.includes(s) || (Number(row?.[s]) || 0) === 0,
+  )
+  if (outsideClean && total === 100 && rowIsFloored(current, ordered)) {
+    return current
+  }
+
+  const parts =
+    total > 0 ? mass.map((v) => Math.max(v, 0)) : ordered.map(() => 1)
 
   if (total === 100) {
     const lifted = mass.map((v) => Math.max(MIN_SELECTED_PCT, v))
@@ -188,20 +211,33 @@ export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
       for (const item of order) {
         if (extra <= 0) break
         const spare = lifted[item.i] - MIN_SELECTED_PCT
-        const take = Math.min(spare, extra)
+        const take = Math.min(Math.max(0, spare), extra)
         lifted[item.i] -= take
         extra -= take
       }
     } else if (extra < 0) {
-      lifted[lifted.length - 1] += -extra
+      let need = -extra
+      const order = lifted
+        .map((v, i) => ({ i, v }))
+        .sort((a, b) => b.v - a.v || a.i - b.i)
+      const cap = 100 - MIN_SELECTED_PCT * (ordered.length - 1)
+      for (const item of order) {
+        if (need <= 0) break
+        const spare = Math.max(0, cap - lifted[item.i])
+        const give = Math.min(spare, need)
+        lifted[item.i] += give
+        need -= give
+      }
     }
     const sum = lifted.reduce((a, b) => a + b, 0)
+    const halvCollapsed =
+      ordered.length === 2 && lifted.some((v) => v <= 0 || v >= 100)
     if (
       extra <= 0 &&
       sum === 100 &&
-      lifted.every((v) => v >= MIN_SELECTED_PCT)
+      lifted.every((v) => v >= MIN_SELECTED_PCT) &&
+      !halvCollapsed
     ) {
-      const w = emptyWeights()
       ordered.forEach((s, i) => {
         w[s] = lifted[i]
       })
@@ -209,7 +245,37 @@ export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
     }
   }
 
-  return rowFromSelectedParts(ordered, mass)
+  const rebuilt = rowFromSelectedParts(ordered, parts)
+  ordered.forEach((s) => {
+    w[s] = rebuilt[s]
+  })
+  if (
+    ordered.length === 2 &&
+    (w[ordered[0]] < MIN_SELECTED_PCT ||
+      w[ordered[1]] < MIN_SELECTED_PCT ||
+      w[ordered[0]] >= 100 ||
+      w[ordered[1]] >= 100)
+  ) {
+    if (mass[1] > mass[0]) {
+      w[ordered[0]] = MIN_SELECTED_PCT
+      w[ordered[1]] = 100 - MIN_SELECTED_PCT
+    } else {
+      w[ordered[0]] = 100 - MIN_SELECTED_PCT
+      w[ordered[1]] = MIN_SELECTED_PCT
+    }
+  }
+  for (const s of SIGNS) if (!ordered.includes(s)) w[s] = 0
+  return w
+}
+
+/**
+ * Snap a row onto the current frame: unselected signs = 0,
+ * selected signs keep relative mass and sum to 100.
+ * Always finishes through the 10% floor so load, frame changes and seeds
+ * cannot leave a selected sign under 10 or collapse a halv to 100/0.
+ */
+export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
+  return enforceWeightRow(row ?? emptyWeights(), allowed)
 }
 
 export function alignWeightsToFrame(
@@ -348,7 +414,10 @@ export function weightsFromConviction(
       if (fav && cell.includes(fav) && fav === s) score += 8
       return score
     })
-    return rowFromSelectedParts(cell, temperSelectionParts(parts))
+    return enforceWeightRow(
+      rowFromSelectedParts(cell, temperSelectionParts(parts)),
+      cell,
+    )
   })
 }
 
@@ -366,7 +435,7 @@ export function weightsFromFrameMarket(
       const o = m.odds[s]
       return o && o > 1 ? 1 / o : 1
     })
-    return rowFromSelectedParts(cell, markets)
+    return enforceWeightRow(rowFromSelectedParts(cell, markets), cell)
   })
 }
 
@@ -375,9 +444,12 @@ export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
   return frame.map((cell) => {
     const ordered = orderedAllowed(cell)
     if (!ordered.length) return emptyWeights()
-    return rowFromSelectedParts(
+    return enforceWeightRow(
+      rowFromSelectedParts(
+        ordered,
+        ordered.map(() => 1),
+      ),
       ordered,
-      ordered.map(() => 1),
     )
   })
 }
@@ -398,9 +470,12 @@ export function weightsFromFolk(
   return matches.map((m, i) => {
     const cell = orderedAllowed(frame[i] ?? [])
     if (!cell.length) return emptyWeights()
-    return rowFromSelectedParts(
+    return enforceWeightRow(
+      rowFromSelectedParts(
+        cell,
+        cell.map((s) => m.folkPct[s] || 0),
+      ),
       cell,
-      cell.map((s) => m.folkPct[s] || 0),
     )
   })
 }
@@ -413,11 +488,11 @@ export function setWeight(
 ): WeightRow {
   const ordered = orderedAllowed(allowed)
   const next = alignWeightRow(row, ordered)
-  if (!ordered.includes(sign)) return next
+  if (!ordered.includes(sign)) return enforceWeightRow(next, ordered)
   if (ordered.length === 1) {
     next[ordered[0]] = 100
     for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
-    return next
+    return enforceWeightRow(next, ordered)
   }
 
   const { min, max } = weightInputBounds(ordered)
@@ -430,7 +505,7 @@ export function setWeight(
   if (others.length === 1) {
     next[others[0]] = remaining
     for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
-    return next
+    return enforceWeightRow(next, ordered)
   }
 
   const oSum = others.reduce((a, s) => a + Math.max(0, row[s] ?? 0), 0)
@@ -451,19 +526,20 @@ export function setWeight(
       if (donor) next[donor] -= fix - 100
     }
   }
-  return next
+  return enforceWeightRow(next, ordered)
 }
 
 export function weightsOk(weights: WeightRow[], frame: FrameCell[]): boolean {
   return weights.every((w, i) => {
-    const cell = frame[i] ?? []
+    const cell = orderedAllowed(frame[i] ?? [])
     if (!cell.length) return false
     const sum = cell.reduce((a, s) => a + w[s], 0)
     const outsideOk = SIGNS.every((s) => cell.includes(s) || w[s] === 0)
     const floorOk =
       cell.length === 1
         ? cell.every((s) => w[s] === 100)
-        : cell.every((s) => w[s] >= MIN_SELECTED_PCT)
+        : cell.every((s) => w[s] >= MIN_SELECTED_PCT) &&
+          (cell.length !== 2 || cell.every((s) => w[s] < 100 && w[s] > 0))
     return outsideOk && sum === 100 && floorOk
   })
 }

@@ -5,6 +5,8 @@
  */
 import {
   alignWeightRow,
+  alignWeightsToFrame,
+  enforceWeightRow,
   setWeight,
   weightInputBounds,
   weightsFromConviction,
@@ -184,6 +186,138 @@ check(
 
 const spike = weightsFromConviction([match], [['1']], [decision])[0]
 check('spike 100 on selected 1', spike['1'] === 100 && spike.X === 0 && spike['2'] === 0, JSON.stringify(spike))
+
+const lincoln = alignWeightRow({ '1': 40, X: 58, '2': 2 }, ['1', 'X', '2'])
+check(
+  'Lincoln 40/58/2 lifts the 2% sign to at least 10 and sums to 100',
+  lincoln['1'] >= 10 &&
+    lincoln.X >= 10 &&
+    lincoln['2'] >= 10 &&
+    lincoln['1'] + lincoln.X + lincoln['2'] === 100 &&
+    lincoln['2'] !== 2,
+  JSON.stringify(lincoln),
+)
+
+const enforcedLow = enforceWeightRow({ '1': 40, X: 58, '2': 2 }, ['1', 'X', '2'])
+check(
+  'enforce lifts hel 2% and keeps unselected at 0',
+  enforcedLow['1'] >= 10 &&
+    enforcedLow.X >= 10 &&
+    enforcedLow['2'] >= 10 &&
+    enforcedLow['1'] + enforcedLow.X + enforcedLow['2'] === 100,
+  JSON.stringify(enforcedLow),
+)
+
+for (const cell of [['X', '2'], ['1', 'X'], ['1', '2']]) {
+  const collapsed = alignWeightRow(
+    cell[0] === 'X'
+      ? { '1': 0, X: 100, '2': 0 }
+      : cell[1] === 'X'
+        ? { '1': 0, X: 100, '2': 0 }
+        : { '1': 100, X: 0, '2': 0 },
+    cell,
+  )
+  const selected = cell.map((s) => collapsed[s])
+  const unselectedZero = ['1', 'X', '2']
+    .filter((s) => !cell.includes(s))
+    .every((s) => collapsed[s] === 0)
+  check(
+    `halv ${cell.join('')} never collapses to 100/0`,
+    selected.every((v) => v >= 10 && v <= 90) &&
+      selected[0] + selected[1] === 100 &&
+      unselectedZero &&
+      !selected.includes(100) &&
+      !selected.includes(0),
+    JSON.stringify(collapsed),
+  )
+}
+
+const parma = alignWeightRow({ '1': 0, X: 100, '2': 0 }, ['X', '2'])
+check(
+  'Parma X2 with X 100 and 2 at 0 becomes a real halv split',
+  parma['1'] === 0 &&
+    parma.X >= 10 &&
+    parma.X <= 90 &&
+    parma['2'] >= 10 &&
+    parma['2'] <= 90 &&
+    parma.X + parma['2'] === 100 &&
+    parma.X !== 100 &&
+    parma['2'] !== 0,
+  JSON.stringify(parma),
+)
+
+const parmaFlip = alignWeightRow({ '1': 0, X: 0, '2': 100 }, ['X', '2'])
+check(
+  'X2 with 2 at 100 and X at 0 keeps both selected signs at least 10',
+  parmaFlip.X >= 10 &&
+    parmaFlip['2'] >= 10 &&
+    parmaFlip.X < 100 &&
+    parmaFlip['2'] < 100 &&
+    parmaFlip['1'] === 0 &&
+    parmaFlip.X + parmaFlip['2'] === 100,
+  JSON.stringify(parmaFlip),
+)
+
+const loaded = alignWeightsToFrame(
+  [
+    { '1': 40, X: 58, '2': 2 },
+    { '1': 0, X: 100, '2': 0 },
+  ],
+  [
+    ['1', 'X', '2'],
+    ['X', '2'],
+  ],
+)
+check(
+  'load align enforces floor on stored 40/58/2 and X2 100/0',
+  loaded[0]['2'] >= 10 &&
+    loaded[0]['1'] + loaded[0].X + loaded[0]['2'] === 100 &&
+    loaded[1].X >= 10 &&
+    loaded[1]['2'] >= 10 &&
+    loaded[1].X !== 100 &&
+    loaded[1]['2'] !== 0 &&
+    loaded[1]['1'] === 0,
+  JSON.stringify(loaded),
+)
+
+const seeded = weightsFromConviction(
+  [match, match],
+  [
+    ['1', 'X', '2'],
+    ['X', '2'],
+  ],
+  [decision, { ...decision, favorite: 'X' }],
+)
+const seededAligned = alignWeightsToFrame(seeded, [
+  ['1', 'X', '2'],
+  ['X', '2'],
+])
+check(
+  'conviction seed stays floored after align',
+  seededAligned[0]['1'] >= 10 &&
+    seededAligned[0].X >= 10 &&
+    seededAligned[0]['2'] >= 10 &&
+    seededAligned[0]['1'] + seededAligned[0].X + seededAligned[0]['2'] === 100 &&
+    seededAligned[1].X >= 10 &&
+    seededAligned[1]['2'] >= 10 &&
+    seededAligned[1]['1'] === 0 &&
+    seededAligned[1].X + seededAligned[1]['2'] === 100 &&
+    seededAligned[1].X !== 100 &&
+    seededAligned[1]['2'] !== 0,
+  JSON.stringify(seededAligned),
+)
+
+check(
+  'weightsOk rejects halv 100/0',
+  !weightsOk([{ '1': 0, X: 100, '2': 0 }], [['X', '2']]),
+  '100/0 should fail',
+)
+
+check(
+  'weightsOk rejects hel 40/58/2',
+  !weightsOk([{ '1': 40, X: 58, '2': 2 }], [['1', 'X', '2']]),
+  '2% should fail',
+)
 
 if (fails.length) {
   console.error(fails.join('\n'))

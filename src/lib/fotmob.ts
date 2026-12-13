@@ -8,7 +8,7 @@ import {
 import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 /** Tip-product PWA stamp — verify in prod JS after deploy. */
-export const TIPS_BUILD = '20261213b-min-10-percent'
+export const TIPS_BUILD = '20261213c-reduce-percent-floor'
 
 const PROXY = '/api/fotmob'
 

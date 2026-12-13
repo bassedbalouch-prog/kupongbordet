@@ -217,7 +217,12 @@ export default function App() {
       nextDecisions.map((d) => d.favorite),
     )
     setFrame(fr)
-    setWeights(weightsFromConviction(draw.matches, fr, nextDecisions))
+    setWeights(
+      alignWeightsToFrame(
+        weightsFromConviction(draw.matches, fr, nextDecisions),
+        fr,
+      ),
+    )
     const full = fr.reduce((n, c) => n * Math.max(c.length, 1), 1)
     setTargetRows(Math.min(250, full))
     setExpanded(1)
@@ -271,7 +276,12 @@ export default function App() {
       nextDecisions.map((d) => d.favorite),
     )
     setFrame(next)
-    setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
+    setWeights(
+      alignWeightsToFrame(
+        weightsFromConviction(draw.matches, next, nextDecisions),
+        next,
+      ),
+    )
     saveDraft({
       product: draw.product,
       drawNumber: draw.drawNumber,
@@ -299,7 +309,10 @@ export default function App() {
       nextDecisions.map((d) => d.favorite),
     )
     setFrame(next)
-    const w = weightsFromConviction(draw.matches, next, nextDecisions)
+    const w = alignWeightsToFrame(
+      weightsFromConviction(draw.matches, next, nextDecisions),
+      next,
+    )
     setWeights(w)
     const full = next.reduce((n, c) => n * Math.max(c.length, 1), 1)
     const target = Math.min(250, Math.max(48, Math.floor(full * 0.08)))
@@ -367,7 +380,12 @@ export default function App() {
       const nextDecisions = shapeParsed.shape
         ? applyShape(draw.matches, usableMemory, shapeParsed.shape, bias)
         : buildFrame(draw.matches, usableMemory, bias)
-      setWeights(weightsFromConviction(draw.matches, next, nextDecisions))
+      setWeights(
+        alignWeightsToFrame(
+          weightsFromConviction(draw.matches, next, nextDecisions),
+          next,
+        ),
+      )
       return next
     })
   }

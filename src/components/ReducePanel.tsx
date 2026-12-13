@@ -55,6 +55,11 @@ export function ReducePanel({
     : null
 
   const [draft, setDraft] = useState<Record<string, string>>({})
+  const frameKey = frame.map((cell) => (cell ?? []).join('')).join('|')
+
+  useEffect(() => {
+    setDraft({})
+  }, [frameKey])
 
   useEffect(() => {
     const same =
@@ -63,9 +68,9 @@ export function ReducePanel({
         SIGNS.every((s) => row[s] === (weights[i]?.[s] ?? 0)),
       )
     if (!same) onWeights(aligned)
-    // Align once when the panel opens or the frame changes.
+    // Keep stored weights on the current frame, including load and seed updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame])
+  }, [frameKey, weights])
 
   const shapeSummary = {
     spikes: frame.filter((c) => c.length === 1).length,
@@ -151,30 +156,45 @@ export function ReducePanel({
           <button
             type="button"
             className="btn-chip primary-chip"
-            onClick={() =>
-              onWeights(weightsFromConviction(matches, frame, decisions))
-            }
+            onClick={() => {
+              setDraft({})
+              onWeights(
+                alignWeightsToFrame(
+                  weightsFromConviction(matches, frame, decisions),
+                  frame,
+                ),
+              )
+            }}
           >
             Från övertygelse (default)
           </button>
           <button
             type="button"
             className="btn-chip"
-            onClick={() => onWeights(weightsFromOdds(matches, frame))}
+            onClick={() => {
+              setDraft({})
+              onWeights(alignWeightsToFrame(weightsFromOdds(matches, frame), frame))
+            }}
           >
             Från odds
           </button>
           <button
             type="button"
             className="btn-chip"
-            onClick={() => onWeights(weightsFromFrame(frame))}
+            onClick={() => {
+              setDraft({})
+              onWeights(alignWeightsToFrame(weightsFromFrame(frame), frame))
+            }}
           >
             Jämn delning
           </button>
           <button
             type="button"
             className="btn-chip"
-            onClick={() => onWeights(weightsFromFolk(matches, frame))}
+            onClick={() => {
+              setDraft({})
+              onWeights(alignWeightsToFrame(weightsFromFolk(matches, frame), frame))
+            }}
           >
             Från folket
           </button>
@@ -223,7 +243,7 @@ export function ReducePanel({
                   const key = `${i}:${s}`
                   const shown = !on
                     ? '0'
-                    : draft[key] != null
+                    : !isRest && draft[key] != null
                       ? draft[key]
                       : String(w[s])
                   return (
