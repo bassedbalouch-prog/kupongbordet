@@ -10,6 +10,9 @@ import type {
 
 const SIGNS: Sign[] = ['1', 'X', '2']
 
+/** Every selected sign on halv/hel keeps at least this share. Unselected stay 0. */
+export const MIN_SELECTED_PCT = 10
+
 function orderedAllowed(allowed: Sign[]): Sign[] {
   return SIGNS.filter((s) => allowed.includes(s))
 }
@@ -33,16 +36,94 @@ export function temperSelectionParts(parts: number[]): number[] {
   return raw.map((s) => even * pull + s * (1 - pull))
 }
 
-/** Build a weight row: unselected = 0, selected sum to 100, last selected gets remainder. */
+/**
+ * Integer split of `total` by relative parts (largest remainder).
+ * Used for the free mass above each selected sign's floor.
+ */
+export function allocateIntegers(parts: number[], total: number): number[] {
+  const n = parts.length || 1
+  if (total <= 0) return parts.map(() => 0)
+  const cleaned = parts.map((p) => (p > 0 ? p : 0))
+  const sum = cleaned.reduce((a, b) => a + b, 0)
+  if (sum <= 0) {
+    const each = Math.floor(total / n)
+    const out = cleaned.map(() => each)
+    let rest = total - each * n
+    for (let i = 0; i < out.length && rest > 0; i++) {
+      out[i] += 1
+      rest -= 1
+    }
+    return out
+  }
+  const scaled = cleaned.map((p) => (total * p) / sum)
+  const floors = scaled.map((p) => Math.floor(p))
+  let rem = total - floors.reduce((a, b) => a + b, 0)
+  const order = scaled
+    .map((p, i) => ({ i, frac: p - Math.floor(p) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i)
+  const out = floors.slice()
+  for (let i = 0; i < order.length && rem > 0; i++) {
+    out[order[i].i] += 1
+    rem -= 1
+  }
+  return out
+}
+
+/** Split `total` across signs, each at least `floor`, summing to `total`. */
+export function splitWithFloor(
+  parts: number[],
+  total: number,
+  floor: number,
+): number[] {
+  const n = parts.length
+  if (n <= 0) return []
+  if (n === 1) return [total]
+  const reserved = floor * n
+  const free = Math.max(0, total - reserved)
+  const shares = allocateIntegers(parts, free)
+  const out = shares.map((share) => floor + share)
+  const sum = out.reduce((a, b) => a + b, 0)
+  if (sum !== total) out[out.length - 1] += total - sum
+  if (out[out.length - 1] < floor) {
+    const deficit = floor - out[out.length - 1]
+    out[out.length - 1] = floor
+    let need = deficit
+    for (let i = 0; i < out.length - 1 && need > 0; i++) {
+      const spare = Math.max(0, out[i] - floor)
+      const take = Math.min(spare, need)
+      out[i] -= take
+      need -= take
+    }
+  }
+  return out
+}
+
+/**
+ * Build a weight row: unselected = 0, selected sum to 100.
+ * Halv/hel keep at least MIN_SELECTED_PCT on every selected sign.
+ * `minEach` of 1 keeps the older floor, used only for simulated draw shares.
+ */
 export function rowFromSelectedParts(
   allowed: Sign[],
   parts: number[],
+  minEach = MIN_SELECTED_PCT,
 ): WeightRow {
   const w = emptyWeights()
   const ordered = orderedAllowed(allowed)
   if (!ordered.length) return w
   if (ordered.length === 1) {
     w[ordered[0]] = 100
+    return w
+  }
+  if (minEach >= MIN_SELECTED_PCT) {
+    const split = splitWithFloor(
+      parts.length === ordered.length ? parts : ordered.map(() => 1),
+      100,
+      MIN_SELECTED_PCT,
+    )
+    ordered.forEach((s, idx) => {
+      w[s] = split[idx] ?? MIN_SELECTED_PCT
+    })
     return w
   }
   const ints = allocate100(parts)
@@ -78,9 +159,56 @@ export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
     w[ordered[0]] = 100
     return w
   }
-  const mass = ordered.map((s) => Math.max(0, row[s] ?? 0))
+  const mass = ordered.map((s) => Math.max(0, Math.round(Number(row[s]) || 0)))
   const total = mass.reduce((a, b) => a + b, 0)
   if (total <= 0) return rowFromSelectedParts(ordered, ordered.map(() => 1))
+
+  const outsideClean = SIGNS.every(
+    (s) => ordered.includes(s) || (row[s] ?? 0) === 0,
+  )
+  const alreadyValid =
+    outsideClean &&
+    total === 100 &&
+    mass.every((v) => v >= MIN_SELECTED_PCT)
+  if (alreadyValid) {
+    const w = emptyWeights()
+    ordered.forEach((s, i) => {
+      w[s] = mass[i]
+    })
+    return w
+  }
+
+  if (total === 100) {
+    const lifted = mass.map((v) => Math.max(MIN_SELECTED_PCT, v))
+    let extra = lifted.reduce((a, b) => a + b, 0) - 100
+    if (extra > 0) {
+      const order = lifted
+        .map((v, i) => ({ i, v }))
+        .sort((a, b) => b.v - a.v || a.i - b.i)
+      for (const item of order) {
+        if (extra <= 0) break
+        const spare = lifted[item.i] - MIN_SELECTED_PCT
+        const take = Math.min(spare, extra)
+        lifted[item.i] -= take
+        extra -= take
+      }
+    } else if (extra < 0) {
+      lifted[lifted.length - 1] += -extra
+    }
+    const sum = lifted.reduce((a, b) => a + b, 0)
+    if (
+      extra <= 0 &&
+      sum === 100 &&
+      lifted.every((v) => v >= MIN_SELECTED_PCT)
+    ) {
+      const w = emptyWeights()
+      ordered.forEach((s, i) => {
+        w[s] = lifted[i]
+      })
+      return w
+    }
+  }
+
   return rowFromSelectedParts(ordered, mass)
 }
 
@@ -97,7 +225,8 @@ export function alignWeightsToFrame(
 export function weightInputBounds(allowed: Sign[]): { min: number; max: number } {
   const n = orderedAllowed(allowed).length
   if (n <= 1) return { min: 100, max: 100 }
-  return { min: 1, max: 100 - (n - 1) }
+  // Halv: 10–90. Hel: each other selected sign keeps 10, so max is 80.
+  return { min: MIN_SELECTED_PCT, max: 100 - MIN_SELECTED_PCT * (n - 1) }
 }
 
 /**
@@ -287,11 +416,13 @@ export function setWeight(
   if (!ordered.includes(sign)) return next
   if (ordered.length === 1) {
     next[ordered[0]] = 100
+    for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
     return next
   }
 
   const { min, max } = weightInputBounds(ordered)
-  const v = Math.max(min, Math.min(max, Math.round(Number(value) || 0)))
+  const raw = Math.round(Number(value))
+  const v = Math.max(min, Math.min(max, Number.isFinite(raw) ? raw : min))
   next[sign] = v
 
   const others = ordered.filter((s) => s !== sign)
@@ -303,27 +434,23 @@ export function setWeight(
   }
 
   const oSum = others.reduce((a, s) => a + Math.max(0, row[s] ?? 0), 0)
-  const ratios = oSum > 0 ? others.map((s) => Math.max(0, row[s] ?? 0)) : others.map(() => 1)
-  const remParts = allocate100(ratios)
-  let used = 0
+  const ratios =
+    oSum > 0 ? others.map((s) => Math.max(0, row[s] ?? 0)) : others.map(() => 1)
+  const split = splitWithFloor(ratios, remaining, MIN_SELECTED_PCT)
   others.forEach((s, i) => {
-    const slotsAfter = others.length - 1 - i
-    if (i === others.length - 1) {
-      next[s] = Math.max(1, remaining - used)
-    } else {
-      const maxHere = Math.max(1, remaining - used - slotsAfter)
-      const part = Math.max(
-        1,
-        Math.min(maxHere, Math.round((remParts[i] / 100) * remaining)),
-      )
-      next[s] = part
-      used += part
-    }
+    next[s] = split[i] ?? MIN_SELECTED_PCT
   })
-  const last = ordered[ordered.length - 1]
-  const sum = ordered.reduce((a, s) => a + next[s], 0)
-  if (sum !== 100) next[last] = Math.max(1, next[last] + (100 - sum))
   for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
+  const sum = ordered.reduce((a, s) => a + next[s], 0)
+  if (sum !== 100) {
+    const last = others[others.length - 1]
+    next[last] = Math.max(MIN_SELECTED_PCT, next[last] + (100 - sum))
+    const fix = ordered.reduce((a, s) => a + next[s], 0)
+    if (fix !== 100) {
+      const donor = others.find((s) => next[s] - (fix - 100) >= MIN_SELECTED_PCT)
+      if (donor) next[donor] -= fix - 100
+    }
+  }
   return next
 }
 
@@ -333,7 +460,11 @@ export function weightsOk(weights: WeightRow[], frame: FrameCell[]): boolean {
     if (!cell.length) return false
     const sum = cell.reduce((a, s) => a + w[s], 0)
     const outsideOk = SIGNS.every((s) => cell.includes(s) || w[s] === 0)
-    return outsideOk && sum === 100 && cell.every((s) => w[s] > 0)
+    const floorOk =
+      cell.length === 1
+        ? cell.every((s) => w[s] === 100)
+        : cell.every((s) => w[s] >= MIN_SELECTED_PCT)
+    return outsideOk && sum === 100 && floorOk
   })
 }
 
@@ -396,6 +527,7 @@ export function reduceFreely(
     return rowFromSelectedParts(
       ordered,
       ordered.map((s) => c[s] || 0),
+      1,
     )
   })
 

@@ -112,8 +112,9 @@ export function ReducePanel({
         Hos Svenska Spel sätter du procent (spelvikter) per match och önskat
         antal rader — sedan <strong>slumpas</strong> raderna enligt procenten.
         Ingen R/U-garanti. Fördelningen följer dina valda tecken (1/X/2 på
-        kupongen). Bortvalda tecken är låsta på 0 %. Default väger mot tippets
-        ankare, H2H och form bland de tecken du faktiskt valt. Summa 100.
+        kupongen). Bortvalda tecken är låsta på 0 %. Varje valt tecken på halv
+        eller hel får minst 10 %. Default väger mot tippets ankare, H2H och
+        form bland de tecken du faktiskt valt. Summa 100.
       </p>
 
       <div className="panel-block">
@@ -181,13 +182,15 @@ export function ReducePanel({
         <p className="muted small">
           Default = övertygelse bland dina valda tecken. Odds, jämn delning och
           folkstreck är valfria frön och läggs också bara på valda tecken.
-          Sista valda tecknet får resten, så 90 % + 10 % går att sätta.
+          Sista valda tecknet får resten. Halv går 10–90. Hel har minst 10 %
+          per valt tecken, så ett tecken kan som mest få 80 %. Spik är 100 %.
         </p>
       </div>
 
       {!ok && (
         <p className="warn-banner">
           Varje match måste summera till 100 % på valda tecken (bortvalda = 0).
+          Valda tecken på halv och hel har minst 10 %.
         </p>
       )}
 
@@ -259,7 +262,9 @@ export function ReducePanel({
               <p className="muted small weight-hint">
                 {cell.length <= 1
                   ? 'Spik: 100 % på det valda tecknet.'
-                  : `Valda ${cell.join('')} delar 100 %. ${last} får resten. Övriga tecken är 0 %.`}
+                  : cell.length === 2
+                    ? `Valda ${cell.join('')} delar 100 %, minst 10 % vardera (10–90). ${last} får resten. Övriga tecken är 0 %.`
+                    : `Valda ${cell.join('')} delar 100 %, minst 10 % vardera och högst 80 % på ett tecken. ${last} får resten. Övriga tecken är 0 %.`}
               </p>
               <div className="weight-bars" aria-hidden>
                 {SIGNS.map((s) => (
