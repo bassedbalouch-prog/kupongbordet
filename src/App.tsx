@@ -12,7 +12,7 @@ import { DRAWS, SEED_MEMORY } from './data/sample'
 import { buildAlerts } from './lib/alerts'
 import { learnCalibration, learnFromFinishedDraw } from './lib/learn'
 import { memoryForProduct, upsertMemory } from './lib/memory'
-import { weightsFromConviction } from './lib/reduce'
+import { alignWeightsToFrame, weightsFromConviction } from './lib/reduce'
 import { applyShape, parseShape } from './lib/shape'
 import { tipRiskScore } from './lib/tips'
 import {
@@ -536,7 +536,7 @@ export default function App() {
         matches={draw.matches}
         frame={frame}
         decisions={decisions}
-        weights={weights}
+        weights={alignWeightsToFrame(weights, frame)}
         targetRows={targetRows}
         onWeights={setWeights}
         onTargetRows={setTargetRows}

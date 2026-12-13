@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
 import {
+  alignWeightsToFrame,
   reduceFreely,
   setWeight,
+  weightInputBounds,
   weightsFromConviction,
   weightsFromFolk,
   weightsFromFrame,
@@ -26,6 +29,13 @@ type Props = {
   onClose: () => void
 }
 
+const SIGNS: Sign[] = ['1', 'X', '2']
+
+function lastSelected(cell: FrameCell): Sign | null {
+  const ordered = SIGNS.filter((s) => cell.includes(s))
+  return ordered.length ? ordered[ordered.length - 1] : null
+}
+
 export function ReducePanel({
   matches,
   frame,
@@ -36,12 +46,26 @@ export function ReducePanel({
   onTargetRows,
   onClose,
 }: Props) {
-  const ok = weightsOk(weights, frame)
+  const aligned = alignWeightsToFrame(weights, frame)
+  const ok = weightsOk(aligned, frame)
   const full =
     frame.reduce((n, c) => n * Math.max(c.length, 1), 1) || 1
   const preview = ok
-    ? reduceFreely(frame, weights, Math.min(targetRows, 2000), 7)
+    ? reduceFreely(frame, aligned, Math.min(targetRows, 2000), 7)
     : null
+
+  const [draft, setDraft] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    const same =
+      weights.length === aligned.length &&
+      aligned.every((row, i) =>
+        SIGNS.every((s) => row[s] === (weights[i]?.[s] ?? 0)),
+      )
+    if (!same) onWeights(aligned)
+    // Align once when the panel opens or the frame changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frame])
 
   const shapeSummary = {
     spikes: frame.filter((c) => c.length === 1).length,
@@ -49,11 +73,31 @@ export function ReducePanel({
     full: frame.filter((c) => c.length >= 3).length,
   }
 
-  function patch(mi: number, sign: Sign, value: number) {
+  function commit(mi: number, sign: Sign, raw: string) {
     const allowed = frame[mi] ?? []
     if (!allowed.includes(sign)) return
-    const next = weights.map((row, i) =>
-      i === mi ? setWeight(row, sign, value, allowed) : row,
+    const parsed = Number(String(raw).replace(',', '.'))
+    if (!Number.isFinite(parsed)) return
+    const next = aligned.map((row, i) =>
+      i === mi ? setWeight(row, sign, parsed, allowed) : row,
+    )
+    onWeights(next)
+    setDraft((prev) => {
+      const copy = { ...prev }
+      delete copy[`${mi}:${sign}`]
+      return copy
+    })
+  }
+
+  function patch(mi: number, sign: Sign, raw: string) {
+    const allowed = frame[mi] ?? []
+    if (!allowed.includes(sign)) return
+    setDraft((prev) => ({ ...prev, [`${mi}:${sign}`]: raw }))
+    if (raw.trim() === '') return
+    const parsed = Number(String(raw).replace(',', '.'))
+    if (!Number.isFinite(parsed)) return
+    const next = aligned.map((row, i) =>
+      i === mi ? setWeight(row, sign, parsed, allowed) : row,
     )
     onWeights(next)
   }
@@ -67,10 +111,9 @@ export function ReducePanel({
       <p className="lede">
         Hos Svenska Spel sätter du procent (spelvikter) per match och önskat
         antal rader — sedan <strong>slumpas</strong> raderna enligt procenten.
-        Ingen R/U-garanti. Jämn 33/33/33 eller 50/50 ger ingen edge: då
-        behandlas dina garderingar lika och systemet kan dra rader du inte tror
-        på. Default här väger i stället mot tippets ankare, H2H och FotMob
-        (skador/form). Bortvalda tecken = 0, summa 100.
+        Ingen R/U-garanti. Fördelningen följer dina valda tecken (1/X/2 på
+        kupongen). Bortvalda tecken är låsta på 0 %. Default väger mot tippets
+        ankare, H2H och form bland de tecken du faktiskt valt. Summa 100.
       </p>
 
       <div className="panel-block">
@@ -136,8 +179,9 @@ export function ReducePanel({
           </button>
         </div>
         <p className="muted small">
-          Default = tippankare + H2H + form − skador. Jämn/odds/folk är valfria
-          frön — inte tipplogik.
+          Default = övertygelse bland dina valda tecken. Odds, jämn delning och
+          folkstreck är valfria frön och läggs också bara på valda tecken.
+          Sista valda tecknet får resten, så 90 % + 10 % går att sätta.
         </p>
       </div>
 
@@ -150,9 +194,11 @@ export function ReducePanel({
       <ul className="weight-list">
         {matches.map((m, i) => {
           const cell = frame[i] ?? []
-          const w = weights[i] ?? { '1': 0, X: 0, '2': 0 }
+          const w = aligned[i] ?? { '1': 0, X: 0, '2': 0 }
           const sum = cell.reduce((a, s) => a + w[s], 0)
           const fav = decisions[i]?.favorite
+          const last = lastSelected(cell)
+          const bounds = weightInputBounds(cell)
           return (
             <li key={m.nr} className="weight-card">
               <header>
@@ -168,34 +214,55 @@ export function ReducePanel({
                 </span>
               </header>
               <div className="weight-signs">
-                {(['1', 'X', '2'] as Sign[]).map((s) => {
+                {SIGNS.map((s) => {
                   const on = cell.includes(s)
+                  const isRest = on && cell.length > 1 && s === last
+                  const key = `${i}:${s}`
+                  const shown = !on
+                    ? '0'
+                    : draft[key] != null
+                      ? draft[key]
+                      : String(w[s])
                   return (
                     <label
                       key={s}
                       className={`weight-sign${on ? '' : ' off'}${
                         on && s === fav ? ' fav' : ''
-                      }`}
+                      }${isRest ? ' rest' : ''}`}
                     >
                       <span className="sign-letter">{s}</span>
                       <input
-                        type="number"
+                        type="text"
                         inputMode="numeric"
-                        disabled={!on}
-                        min={0}
-                        max={100}
-                        value={on ? w[s] : 0}
-                        onChange={(e) =>
-                          patch(i, s, Number(e.target.value) || 0)
+                        disabled={!on || isRest}
+                        min={on ? bounds.min : 0}
+                        max={on ? bounds.max : 0}
+                        aria-label={
+                          on
+                            ? isRest
+                              ? `${s} restprocent för valda tecken`
+                              : `${s} procent, ${bounds.min}–${bounds.max}`
+                            : `${s} ej valt, 0 procent`
                         }
+                        value={shown}
+                        onChange={(e) => patch(i, s, e.target.value)}
+                        onBlur={(e) => {
+                          if (!on || isRest) return
+                          commit(i, s, e.target.value)
+                        }}
                       />
                       <span className="pct-suffix">%</span>
                     </label>
                   )
                 })}
               </div>
+              <p className="muted small weight-hint">
+                {cell.length <= 1
+                  ? 'Spik: 100 % på det valda tecknet.'
+                  : `Valda ${cell.join('')} delar 100 %. ${last} får resten. Övriga tecken är 0 %.`}
+              </p>
               <div className="weight-bars" aria-hidden>
-                {(['1', 'X', '2'] as Sign[]).map((s) => (
+                {SIGNS.map((s) => (
                   <span
                     key={s}
                     className={`wbar s-${s}`}

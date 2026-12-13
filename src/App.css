@@ -452,6 +452,15 @@ button {
   opacity: 0.35;
 }
 
+.weight-sign.rest input:disabled {
+  opacity: 1;
+  color: var(--lime);
+}
+
+.weight-hint {
+  margin: 0.45rem 0 0;
+}
+
 .weight-sign input {
   width: 100%;
   border: 0;

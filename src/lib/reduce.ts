@@ -10,6 +10,96 @@ import type {
 
 const SIGNS: Sign[] = ['1', 'X', '2']
 
+function orderedAllowed(allowed: Sign[]): Sign[] {
+  return SIGNS.filter((s) => allowed.includes(s))
+}
+
+function emptyWeights(): WeightRow {
+  return { '1': 0, X: 0, '2': 0 }
+}
+
+/**
+ * Pull conviction shares toward an even split so every selected sign
+ * keeps a real slice. Ranking still follows conviction among the frame.
+ */
+export function temperSelectionParts(parts: number[]): number[] {
+  const n = parts.length
+  if (n <= 1) return parts.map((p) => Math.max(1, p))
+  const cleaned = parts.map((p) => (p > 0 ? p : 0))
+  const sum = cleaned.reduce((a, b) => a + b, 0)
+  const raw = sum > 0 ? cleaned.map((p) => p / sum) : cleaned.map(() => 1 / n)
+  const even = 1 / n
+  const pull = n === 2 ? 0.5 : 0.35
+  return raw.map((s) => even * pull + s * (1 - pull))
+}
+
+/** Build a weight row: unselected = 0, selected sum to 100, last selected gets remainder. */
+export function rowFromSelectedParts(
+  allowed: Sign[],
+  parts: number[],
+): WeightRow {
+  const w = emptyWeights()
+  const ordered = orderedAllowed(allowed)
+  if (!ordered.length) return w
+  if (ordered.length === 1) {
+    w[ordered[0]] = 100
+    return w
+  }
+  const ints = allocate100(parts)
+  let used = 0
+  ordered.forEach((s, idx) => {
+    if (idx === ordered.length - 1) {
+      w[s] = Math.max(1, 100 - used)
+    } else {
+      const remainSlots = ordered.length - 1 - idx
+      const maxHere = Math.max(1, 100 - used - remainSlots)
+      const v = Math.max(1, Math.min(maxHere, ints[idx] ?? 1))
+      w[s] = v
+      used += v
+    }
+  })
+  const last = ordered[ordered.length - 1]
+  const sum = ordered.reduce((a, s) => a + w[s], 0)
+  if (sum !== 100) w[last] = Math.max(1, w[last] + (100 - sum))
+  const sum2 = ordered.reduce((a, s) => a + w[s], 0)
+  if (sum2 !== 100) w[ordered[0]] += 100 - sum2
+  return w
+}
+
+/**
+ * Snap a row onto the current frame: unselected signs = 0,
+ * selected signs keep relative mass and sum to 100.
+ */
+export function alignWeightRow(row: WeightRow, allowed: Sign[]): WeightRow {
+  const ordered = orderedAllowed(allowed)
+  if (!ordered.length) return emptyWeights()
+  if (ordered.length === 1) {
+    const w = emptyWeights()
+    w[ordered[0]] = 100
+    return w
+  }
+  const mass = ordered.map((s) => Math.max(0, row[s] ?? 0))
+  const total = mass.reduce((a, b) => a + b, 0)
+  if (total <= 0) return rowFromSelectedParts(ordered, ordered.map(() => 1))
+  return rowFromSelectedParts(ordered, mass)
+}
+
+export function alignWeightsToFrame(
+  weights: WeightRow[],
+  frame: FrameCell[],
+): WeightRow[] {
+  return frame.map((cell, i) =>
+    alignWeightRow(weights[i] ?? emptyWeights(), cell ?? []),
+  )
+}
+
+/** Valid manual range for a selected sign given how many signs are in the frame. */
+export function weightInputBounds(allowed: Sign[]): { min: number; max: number } {
+  const n = orderedAllowed(allowed).length
+  if (n <= 1) return { min: 100, max: 100 }
+  return { min: 1, max: 100 - (n - 1) }
+}
+
 /**
  * Largest-remainder allocation to integers summing to 100.
  * Matches old Kupongbordet `ke()`.
@@ -119,16 +209,17 @@ export function weightsFromConviction(
   decisions: TipDecision[],
 ): WeightRow[] {
   return matches.map((m, i) => {
-    const cell = frame[i] ?? []
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    if (!cell.length) return w
+    const cell = orderedAllowed(frame[i] ?? [])
+    if (!cell.length) return emptyWeights()
     const d = decisions[i]
-    const parts = cell.map((s) => convictionScore(m, d, s))
-    const ints = allocate100(parts)
-    cell.forEach((s, idx) => {
-      w[s] = ints[idx] ?? 0
+    const fav = d?.favorite
+    const parts = cell.map((s) => {
+      let score = convictionScore(m, d, s)
+      // Favorite bonus only counts when that sign is actually selected.
+      if (fav && cell.includes(fav) && fav === s) score += 8
+      return score
     })
-    return w
+    return rowFromSelectedParts(cell, temperSelectionParts(parts))
   })
 }
 
@@ -140,31 +231,25 @@ export function weightsFromFrameMarket(
   frame: FrameCell[],
 ): WeightRow[] {
   return matches.map((m, i) => {
-    const cell = frame[i] ?? []
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    if (!cell.length) return w
+    const cell = orderedAllowed(frame[i] ?? [])
+    if (!cell.length) return emptyWeights()
     const markets = cell.map((s) => {
       const o = m.odds[s]
       return o && o > 1 ? 1 / o : 1
     })
-    const ints = allocate100(markets)
-    cell.forEach((s, idx) => {
-      w[s] = ints[idx] ?? 0
-    })
-    return w
+    return rowFromSelectedParts(cell, markets)
   })
 }
 
 /** Even split across selected signs (100 / 50-50 / 34-33-33). Avoid as default. */
 export function weightsFromFrame(frame: FrameCell[]): WeightRow[] {
   return frame.map((cell) => {
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    if (!cell.length) return w
-    const ints = allocate100(cell.map(() => 1))
-    cell.forEach((s, idx) => {
-      w[s] = ints[idx] ?? 0
-    })
-    return w
+    const ordered = orderedAllowed(cell)
+    if (!ordered.length) return emptyWeights()
+    return rowFromSelectedParts(
+      ordered,
+      ordered.map(() => 1),
+    )
   })
 }
 
@@ -182,14 +267,12 @@ export function weightsFromFolk(
   frame: FrameCell[],
 ): WeightRow[] {
   return matches.map((m, i) => {
-    const cell = frame[i] ?? []
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    if (!cell.length) return w
-    const ints = allocate100(cell.map((s) => m.folkPct[s] || 0))
-    cell.forEach((s, idx) => {
-      w[s] = ints[idx] ?? 0
-    })
-    return w
+    const cell = orderedAllowed(frame[i] ?? [])
+    if (!cell.length) return emptyWeights()
+    return rowFromSelectedParts(
+      cell,
+      cell.map((s) => m.folkPct[s] || 0),
+    )
   })
 }
 
@@ -199,34 +282,48 @@ export function setWeight(
   value: number,
   allowed: Sign[],
 ): WeightRow {
-  const next: WeightRow = { ...row }
-  const v = Math.max(0, Math.min(100, Math.round(value)))
-  next[sign] = v
-  const others = allowed.filter((s) => s !== sign)
-  const remaining = 100 - v
-  if (others.length === 0) {
-    next[sign] = 100
-    for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
+  const ordered = orderedAllowed(allowed)
+  const next = alignWeightRow(row, ordered)
+  if (!ordered.includes(sign)) return next
+  if (ordered.length === 1) {
+    next[ordered[0]] = 100
     return next
   }
+
+  const { min, max } = weightInputBounds(ordered)
+  const v = Math.max(min, Math.min(max, Math.round(Number(value) || 0)))
+  next[sign] = v
+
+  const others = ordered.filter((s) => s !== sign)
+  const remaining = 100 - v
   if (others.length === 1) {
     next[others[0]] = remaining
-    for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
+    for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
     return next
   }
-  const oSum = others.reduce((a, s) => a + row[s], 0)
-  const ratios = oSum > 0 ? others.map((s) => row[s]) : others.map(() => 1)
+
+  const oSum = others.reduce((a, s) => a + Math.max(0, row[s] ?? 0), 0)
+  const ratios = oSum > 0 ? others.map((s) => Math.max(0, row[s] ?? 0)) : others.map(() => 1)
   const remParts = allocate100(ratios)
   let used = 0
   others.forEach((s, i) => {
-    if (i === others.length - 1) next[s] = Math.max(0, remaining - used)
-    else {
-      const part = Math.round((remParts[i] / 100) * remaining)
+    const slotsAfter = others.length - 1 - i
+    if (i === others.length - 1) {
+      next[s] = Math.max(1, remaining - used)
+    } else {
+      const maxHere = Math.max(1, remaining - used - slotsAfter)
+      const part = Math.max(
+        1,
+        Math.min(maxHere, Math.round((remParts[i] / 100) * remaining)),
+      )
       next[s] = part
       used += part
     }
   })
-  for (const s of SIGNS) if (!allowed.includes(s)) next[s] = 0
+  const last = ordered[ordered.length - 1]
+  const sum = ordered.reduce((a, s) => a + next[s], 0)
+  if (sum !== 100) next[last] = Math.max(1, next[last] + (100 - sum))
+  for (const s of SIGNS) if (!ordered.includes(s)) next[s] = 0
   return next
 }
 
@@ -295,13 +392,11 @@ export function reduceFreely(
 
   const empirical = counts.map((c, mi) => {
     const cell = frame[mi] ?? []
-    const w: WeightRow = { '1': 0, X: 0, '2': 0 }
-    const parts = cell.map((s) => c[s])
-    const ints = allocate100(parts.map((p) => p || 0))
-    cell.forEach((s, idx) => {
-      w[s] = ints[idx] ?? 0
-    })
-    return w
+    const ordered = orderedAllowed(cell)
+    return rowFromSelectedParts(
+      ordered,
+      ordered.map((s) => c[s] || 0),
+    )
   })
 
   const unique = new Set(rows.map((r) => r.join(''))).size
