@@ -1,12 +1,14 @@
-import { upsertMemory } from './memory'
+import { roundFromDraw, upsertMemory, upsertRounds } from './memory'
 import {
   getCoupon,
   loadLearnedDraws,
   loadOutcomes,
+  loadRounds,
   markDrawLearned,
   recordOutcomes,
   saveCoupon,
   saveMemory,
+  saveRounds,
 } from './storage'
 import type {
   Draw,
@@ -46,12 +48,56 @@ export function finishedCount(draw: Draw): number {
     .length
 }
 
+function isFinalSign(result: string | undefined): result is Sign {
+  return result === '1' || result === 'X' || result === '2'
+}
+
+/** Coupon stats wait until every match has a sign, or the round is finalized. */
 export function isRoundReadyToLearn(draw: Draw): boolean {
   const n = finishedCount(draw)
-  // Learn when most of the coupon is decided (Closed/Finalized or ≥10 results)
-  if (draw.drawState === 'Finalized' && n >= 10) return true
-  if (draw.drawState === 'Closed' && n >= 10) return true
-  return n >= 12
+  if (!draw.matches.length) return false
+  if (n === draw.matches.length) return true
+  return draw.drawState === 'Finalized' && n >= 10
+}
+
+function memoryRowsFromDraw(draw: Draw): MemoryMatch[] {
+  const ymd = ymdFromDraw(draw)
+  return draw.matches
+    .filter((m) => isFinalSign(m.result))
+    .map((m) => ({
+      id: `${draw.product}-${draw.drawNumber}-${m.nr}`,
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      ymd,
+      home: m.home,
+      away: m.away,
+      folkSign: null,
+      folkPct: {},
+      result: m.result as Sign,
+      score: m.score,
+    }))
+}
+
+/**
+ * Persist every finished match (sign + score) as soon as it exists.
+ * Safe to call repeatedly; later matches on the same round are added.
+ */
+export function persistFinishedDraw(
+  draw: Draw,
+  currentMemory: MemoryMatch[],
+): { memory: MemoryMatch[]; added: number } {
+  const memRows = memoryRowsFromDraw(draw)
+  const before = new Map(currentMemory.map((r) => [r.id, r]))
+  let added = 0
+  for (const row of memRows) {
+    const prev = before.get(row.id)
+    if (!prev || prev.result !== row.result || prev.score !== row.score) added += 1
+  }
+  const memory = memRows.length ? upsertMemory(currentMemory, memRows) : currentMemory
+  if (memRows.length) saveMemory(memory)
+
+  saveRounds(upsertRounds(loadRounds(), [roundFromDraw(draw)]))
+  return { memory, added }
 }
 
 /**
@@ -67,58 +113,48 @@ export function learnFromFinishedDraw(
   const learned = loadLearnedDraws()
   const key = `${product}:${drawNumber}`
 
+  // Always write finished signs/scores, even if coupon stats already ran
+  // or the last match (e.g. late kickoff) is still open.
+  const persisted = persistFinishedDraw(draw, currentMemory)
+  const memory = persisted.memory
+  const memRows = memoryRowsFromDraw(draw)
+
   if (learned.includes(key)) {
     return {
-      memory: currentMemory,
+      memory,
       outcomes: loadOutcomes(),
       report: {
         product,
         drawNumber,
-        memoryAdded: 0,
+        memoryAdded: persisted.added,
         outcomesRecorded: 0,
         hits: 0,
         total: 0,
         alreadyLearned: true,
-        message: `Omgång ${drawNumber} redan inlärd.`,
+        message:
+          persisted.added > 0
+            ? `Uppdaterade facit för omgång ${drawNumber}: ${memRows.length} matcher i minnet.`
+            : `Omgång ${drawNumber} redan inlärd.`,
       },
     }
   }
 
   if (!isRoundReadyToLearn(draw)) {
     return {
-      memory: currentMemory,
+      memory,
       outcomes: loadOutcomes(),
       report: {
         product,
         drawNumber,
-        memoryAdded: 0,
+        memoryAdded: persisted.added,
         outcomesRecorded: 0,
         hits: 0,
         total: 0,
         alreadyLearned: false,
-        message: `Väntar på mer facit (${finishedCount(draw)}/13).`,
+        message: `Sparade ${memRows.length} färdiga matcher. Väntar på mer facit (${finishedCount(draw)}/${draw.matches.length || 13}).`,
       },
     }
   }
-
-  const ymd = ymdFromDraw(draw)
-  const memRows: MemoryMatch[] = draw.matches
-    .filter((m) => m.result === '1' || m.result === 'X' || m.result === '2')
-    .map((m) => ({
-      id: `${product}-${drawNumber}-${m.nr}`,
-      product,
-      drawNumber,
-      ymd,
-      home: m.home,
-      away: m.away,
-      folkSign: null,
-      folkPct: {},
-      result: m.result as Sign,
-      score: m.score,
-    }))
-
-  const memory = upsertMemory(currentMemory, memRows)
-  saveMemory(memory)
 
   const coupon = getCoupon(product, drawNumber)
   const tippedFrame: FrameCell[] | null = coupon?.frame?.length

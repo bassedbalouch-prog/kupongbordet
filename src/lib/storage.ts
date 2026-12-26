@@ -1,5 +1,11 @@
 import { sanitizeFrameNoSpikX } from './tips'
-import type { MemoryMatch, OutcomeStat, SavedCoupon, TipDecision } from './types'
+import type {
+  MemoryMatch,
+  OutcomeStat,
+  SavedCoupon,
+  SavedRound,
+  TipDecision,
+} from './types'
 
 const KEYS = {
   memory: 'kb2:minne:v1',
@@ -8,6 +14,7 @@ const KEYS = {
   draft: 'kb2:draft:v1',
   onboarded: 'kb2:onboarded:v1',
   learned: 'kb2:learned:v1',
+  rounds: 'kb2:rounds:v1',
 } as const
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -30,6 +37,14 @@ export function loadMemory(): MemoryMatch[] {
 
 export function saveMemory(rows: MemoryMatch[]) {
   writeJSON(KEYS.memory, rows)
+}
+
+export function loadRounds(): SavedRound[] {
+  return readJSON<SavedRound[]>(KEYS.rounds, [])
+}
+
+export function saveRounds(rows: SavedRound[]) {
+  writeJSON(KEYS.rounds, rows)
 }
 
 export function loadCoupons(): SavedCoupon[] {

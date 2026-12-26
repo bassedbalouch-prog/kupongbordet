@@ -1,4 +1,12 @@
-import type { Draw, MatchRow, MemoryMatch, Product, Sign } from './types'
+import { roundFromDraw } from './memory'
+import type {
+  Draw,
+  MatchRow,
+  MemoryMatch,
+  Product,
+  SavedRound,
+  Sign,
+} from './types'
 
 const PROXY = '/api/svs'
 
@@ -216,7 +224,8 @@ export async function fetchResultMemory(
   if (!result?.events?.length) return []
   const ymd = (result.regCloseTime ?? '').slice(0, 10) || '1970-01-01'
 
-  const fromResult = result.events.map((e) => {
+  const fromResult: MemoryMatch[] = []
+  for (const e of result.events) {
     const home =
       e.participants?.find((p) => p.type === 'home')?.name ??
       e.eventDescription?.split(' - ')[0]?.trim() ??
@@ -225,14 +234,12 @@ export async function fetchResultMemory(
       e.participants?.find((p) => p.type === 'away')?.name ??
       e.eventDescription?.split(' - ')[1]?.trim() ??
       '?'
-    const sign = (e.outcome === '1' || e.outcome === 'X' || e.outcome === '2'
-      ? e.outcome
-      : 'X') as Sign
+    if (e.outcome !== '1' && e.outcome !== 'X' && e.outcome !== '2') continue
     const score =
       e.outcomeScore != null
         ? `${e.outcomeScore.home}–${e.outcomeScore.away}`
         : undefined
-    return {
+    fromResult.push({
       id: `${product}-${result.drawNumber}-${e.eventNumber}`,
       product,
       drawNumber: String(result.drawNumber),
@@ -241,22 +248,29 @@ export async function fetchResultMemory(
       away,
       folkSign: null,
       folkPct: {},
-      result: sign,
+      result: e.outcome,
       score,
-    } satisfies MemoryMatch
-  })
+    })
+  }
 
-  // Peek 1–2 older finalized draws for richer H2H memory
   const extra: MemoryMatch[] = []
   const base = result.drawNumber
-  for (let n = base - 1; n >= base - 2 && n > 0; n--) {
+  // Include the current closed round plus older finalized draws
+  for (let n = base + 2; n >= base - 7 && n > 0; n--) {
+    if (n === base) continue
     try {
       const payload2 = await fetchJson<{ draw?: SvsDraw | null }>(
         `/draw/1/${product}/draws/${n}`,
       )
       const draw = payload2.draw
       if (!draw?.drawEvents?.length) continue
-      if (draw.drawState !== 'Finalized' && draw.drawState !== 'Closed') continue
+      if (
+        draw.drawState !== 'Finalized' &&
+        draw.drawState !== 'Closed' &&
+        draw.drawState !== 'Ongoing'
+      ) {
+        continue
+      }
       const mapped = mapSvsDraw(product, draw)
       for (const m of mapped.matches) {
         if (m.result !== '1' && m.result !== 'X' && m.result !== '2') continue
@@ -279,4 +293,64 @@ export async function fetchResultMemory(
   }
 
   return [...fromResult, ...extra]
+}
+
+function memoryFromDraw(draw: Draw): MemoryMatch[] {
+  const ymd = (draw.closeTime || '').slice(0, 10) || '1970-01-01'
+  return draw.matches
+    .filter((m) => m.result === '1' || m.result === 'X' || m.result === '2')
+    .map((m) => ({
+      id: `${draw.product}-${draw.drawNumber}-${m.nr}`,
+      product: draw.product,
+      drawNumber: draw.drawNumber,
+      ymd,
+      home: m.home,
+      away: m.away,
+      folkSign: null,
+      folkPct: {},
+      result: m.result as Sign,
+      score: m.score,
+    }))
+}
+
+/** Past + current closed rounds, with scores, for review and next-tip memory. */
+export async function fetchReviewMemory(product: Product): Promise<{
+  rows: MemoryMatch[]
+  rounds: SavedRound[]
+}> {
+  const payload = await fetchJson<{
+    result?: { drawNumber?: number }
+  }>(`/draw/1/${product}/draws/result`)
+  const base = payload.result?.drawNumber
+  if (base == null) return { rows: [], rounds: [] }
+
+  const numbers: number[] = []
+  for (let n = base + 2; n >= base - 7 && n > 0; n--) numbers.push(n)
+
+  const fetched = await Promise.all(
+    numbers.map(async (n) => {
+      try {
+        const drawPayload = await fetchJson<{ draw?: SvsDraw | null }>(
+          `/draw/1/${product}/draws/${n}`,
+        )
+        return drawPayload.draw ?? null
+      } catch {
+        return null
+      }
+    }),
+  )
+
+  const rows: MemoryMatch[] = []
+  const rounds: SavedRound[] = []
+  for (const raw of fetched) {
+    if (!raw?.drawEvents?.length) continue
+    const state = raw.drawState ?? ''
+    if (state === 'Open') continue
+    const mapped = mapSvsDraw(product, raw)
+    const finished = memoryFromDraw(mapped)
+    if (!finished.length && state !== 'Closed' && state !== 'Finalized') continue
+    rows.push(...finished)
+    rounds.push(roundFromDraw(mapped))
+  }
+  return { rows, rounds }
 }

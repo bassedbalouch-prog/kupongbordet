@@ -66,11 +66,11 @@ if (!shape.includes('X spikas inte → halv')) {
 if (/behåller spik \$\{/.test(shape)) {
   bad.push('shape.ts still has "behåller spik ${" template')
 }
-if (!fotmob.includes('20261210c-spik-no-x')) {
-  bad.push('TIPS_BUILD must be 20261210c-spik-no-x (or later)')
+if (!/TIPS_BUILD = '202612\d{2}[a-z]-/.test(fotmob)) {
+  bad.push('TIPS_BUILD must be a dated stamp 202612..')
 }
-if (!vite.includes('kb-html-20261210c') || !vite.includes('kb-js-20261210c')) {
-  bad.push('vite SW caches must be kb-*-20261210c')
+if (!/kb-html-202612\d{2}[a-z]/.test(vite) || !/kb-js-202612\d{2}[a-z]/.test(vite)) {
+  bad.push('vite SW caches must be dated kb-*-202612..')
 }
 
 // Pure logic smoke: sole-X decision → halv
@@ -117,4 +117,4 @@ if (bad.length) {
   for (const b of bad) console.error(' -', b)
   process.exit(1)
 }
-console.log('OK verify-spik-no-x: no tip path keeps Spik X; BUILD 20261210c; SW kb-*-20261210c')
+console.log('OK verify-spik-no-x: no tip path keeps Spik X; dated BUILD + SW caches')

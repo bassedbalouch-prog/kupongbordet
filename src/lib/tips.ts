@@ -1,6 +1,6 @@
 import { buildFootballContext } from './football'
 import { injuryLoad, TIPS_BUILD } from './fotmob'
-import { lookupH2H } from './memory'
+import { lastTeamMatch, lookupH2H } from './memory'
 import type {
   FrameCell,
   H2HSummary,
@@ -448,6 +448,25 @@ export function decideTip(
           ? `. Dominant tecken: ${h2h.dominant}.`
           : '. Inget dominant tecken.'),
     )
+    const lastMeet = h2h.recent[0]
+    if (lastMeet) {
+      steps.push(
+        `Senaste sparade mötet: ${lastMeet.home}–${lastMeet.away} ${lastMeet.score ?? lastMeet.result} (${lastMeet.result}, ${lastMeet.ymd}).`,
+      )
+    }
+  }
+
+  const lastHome = lastTeamMatch(memory, match.home)
+  const lastAway = lastTeamMatch(memory, match.away)
+  if (lastHome) {
+    steps.push(
+      `${match.home} senast i minnet: ${lastHome.row.score ?? lastHome.row.result} mot ${lastHome.opponent} (${lastHome.row.result}, ${lastHome.row.ymd}).`,
+    )
+  }
+  if (lastAway) {
+    steps.push(
+      `${match.away} senast i minnet: ${lastAway.row.score ?? lastAway.row.result} mot ${lastAway.opponent} (${lastAway.row.result}, ${lastAway.row.ymd}).`,
+    )
   }
 
   let anchor: Sign
@@ -625,6 +644,21 @@ export function decideTip(
     else if (h2h.meetings > 0 && memoryInfluence === 'none') {
       memoryInfluence = 'weak'
     }
+  }
+
+  const lastContradictsSpike =
+    kind === 'spik' &&
+    ((anchor === '1' && lastHome?.teamSign === '2') ||
+      (anchor === '2' && lastAway?.teamSign === '2'))
+  if (lastContradictsSpike) {
+    const cover = coverFor(anchor, h2h, form)
+    frame = sortFrame([anchor, cover === anchor ? 'X' : cover])
+    kind = 'halvgardering'
+    memoryInfluence = 'broke_spike'
+    const who = anchor === '1' ? match.home : match.away
+    steps.push(
+      `${who} förlorade senast i sparat facit — spiken bryts till halvgardering ${frame.join('')}.`,
+    )
   }
 
   const resolved = forbidTwelve(

@@ -1,5 +1,11 @@
 import { flipSign, normalizeTeam, teamsMatch } from './normalize'
-import type { H2HSummary, MemoryMatch, Sign } from './types'
+import type {
+  Draw,
+  H2HSummary,
+  MemoryMatch,
+  SavedRound,
+  Sign,
+} from './types'
 
 /**
  * Recency-weighted H2H: newer meetings count more toward dominance.
@@ -91,4 +97,150 @@ export function upsertMemory(
   const map = new Map(existing.map((r) => [r.id, r]))
   for (const row of rows) map.set(row.id, row)
   return [...map.values()].sort((a, b) => b.ymd.localeCompare(a.ymd))
+}
+
+export type TeamLastResult = {
+  row: MemoryMatch
+  venue: 'home' | 'away'
+  opponent: string
+  /** Result from this team's view: 1 win, X draw, 2 loss. */
+  teamSign: Sign
+}
+
+/** Most recent saved match for a team (any opponent). */
+export function lastTeamMatch(
+  memory: MemoryMatch[],
+  team: string,
+): TeamLastResult | null {
+  const hits: MemoryMatch[] = []
+  for (const m of memory) {
+    if (teamsMatch(m.home, team) || teamsMatch(m.away, team)) hits.push(m)
+  }
+  if (!hits.length) return null
+  hits.sort((a, b) => {
+    const d = b.ymd.localeCompare(a.ymd)
+    if (d) return d
+    return Number(b.drawNumber) - Number(a.drawNumber)
+  })
+  const row = hits[0]
+  const venue: 'home' | 'away' = teamsMatch(row.home, team) ? 'home' : 'away'
+  const opponent = venue === 'home' ? row.away : row.home
+  const teamSign: Sign =
+    row.result === 'X' ? 'X' : row.result === (venue === 'home' ? '1' : '2') ? '1' : '2'
+  return { row, venue, opponent, teamSign }
+}
+
+function matchNrFromId(id: string): number {
+  const n = Number(id.split('-').pop())
+  return Number.isFinite(n) ? n : 0
+}
+
+/** Build reviewable rounds from saved match memory. */
+export function roundsFromMemory(memory: MemoryMatch[]): SavedRound[] {
+  const map = new Map<string, SavedRound>()
+  for (const m of memory) {
+    const key = `${m.product}:${m.drawNumber}`
+    let round = map.get(key)
+    if (!round) {
+      round = {
+        product: m.product,
+        drawNumber: m.drawNumber,
+        ymd: m.ymd,
+        label:
+          m.product === 'stryktipset'
+            ? `Stryktipset ${m.drawNumber}`
+            : `Europatipset ${m.drawNumber}`,
+        matches: [],
+      }
+      map.set(key, round)
+    }
+    if (m.ymd > round.ymd) round.ymd = m.ymd
+    const nr = matchNrFromId(m.id)
+    const existing = round.matches.find(
+      (x) => x.nr === nr || (x.home === m.home && x.away === m.away),
+    )
+    if (existing) {
+      existing.result = m.result
+      existing.score = m.score ?? existing.score
+    } else {
+      round.matches.push({
+        nr: nr || round.matches.length + 1,
+        home: m.home,
+        away: m.away,
+        result: m.result,
+        score: m.score,
+      })
+    }
+  }
+  for (const round of map.values()) {
+    round.matches.sort((a, b) => a.nr - b.nr)
+  }
+  return [...map.values()].sort((a, b) => {
+    const d = b.ymd.localeCompare(a.ymd)
+    if (d) return d
+    return Number(b.drawNumber) - Number(a.drawNumber)
+  })
+}
+
+export function roundFromDraw(draw: Draw): SavedRound {
+  return {
+    product: draw.product,
+    drawNumber: draw.drawNumber,
+    ymd: (draw.closeTime || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
+    label: draw.label,
+    drawState: draw.drawState,
+    matches: draw.matches.map((m) => ({
+      nr: m.nr,
+      home: m.home,
+      away: m.away,
+      result: m.result,
+      score: m.score,
+    })),
+  }
+}
+
+export function upsertRounds(
+  existing: SavedRound[],
+  incoming: SavedRound[],
+): SavedRound[] {
+  const map = new Map(
+    existing.map((r) => [`${r.product}:${r.drawNumber}`, r]),
+  )
+  for (const round of incoming) {
+    const key = `${round.product}:${round.drawNumber}`
+    const prev = map.get(key)
+    if (!prev) {
+      map.set(key, round)
+      continue
+    }
+    const matches = [...prev.matches]
+    for (const m of round.matches) {
+      const i = matches.findIndex(
+        (x) => x.nr === m.nr || (x.home === m.home && x.away === m.away),
+      )
+      if (i >= 0) {
+        matches[i] = {
+          ...matches[i],
+          ...m,
+          result: m.result ?? matches[i].result,
+          score: m.score ?? matches[i].score,
+        }
+      } else {
+        matches.push(m)
+      }
+    }
+    matches.sort((a, b) => a.nr - b.nr)
+    map.set(key, {
+      ...prev,
+      ...round,
+      ymd: round.ymd || prev.ymd,
+      label: round.label || prev.label,
+      matches,
+    })
+  }
+  return [...map.values()].sort((a, b) => {
+    const d = b.ymd.localeCompare(a.ymd)
+    if (d) return d
+    return Number(b.drawNumber) - Number(a.drawNumber)
+  })
 }

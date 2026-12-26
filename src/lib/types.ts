@@ -15,6 +15,24 @@ export type MemoryMatch = {
   score?: string
 }
 
+/** Snapshot of one coupon round so past facit can be reviewed in the app. */
+export type SavedRoundMatch = {
+  nr: number
+  home: string
+  away: string
+  result?: Sign
+  score?: string
+}
+
+export type SavedRound = {
+  product: Product
+  drawNumber: string
+  ymd: string
+  label: string
+  drawState?: string
+  matches: SavedRoundMatch[]
+}
+
 export type MatchOdds = {
   '1': number | null
   X: number | null

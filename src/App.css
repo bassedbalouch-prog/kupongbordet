@@ -1143,3 +1143,47 @@ button {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+.round-list,
+.round-facit {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.round-list li + li,
+.round-facit li + li {
+  border-top: 1px solid var(--line);
+}
+
+.round-open {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 0.85rem 0;
+  cursor: pointer;
+}
+
+.round-open span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.round-facit li {
+  display: grid;
+  grid-template-columns: 2rem 1fr auto;
+  gap: 0.45rem;
+  padding: 0.7rem 0;
+  font-size: 0.9rem;
+}
+
+.round-nr {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

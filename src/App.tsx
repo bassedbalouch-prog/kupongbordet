@@ -11,7 +11,13 @@ import { StatsView } from './components/StatsView'
 import { DRAWS, SEED_MEMORY } from './data/sample'
 import { buildAlerts } from './lib/alerts'
 import { learnCalibration, learnFromFinishedDraw } from './lib/learn'
-import { memoryForProduct, upsertMemory } from './lib/memory'
+import {
+  memoryForProduct,
+  roundFromDraw,
+  roundsFromMemory,
+  upsertMemory,
+  upsertRounds,
+} from './lib/memory'
 import { alignWeightsToFrame, weightsFromConviction } from './lib/reduce'
 import { applyShape, parseShape } from './lib/shape'
 import { tipRiskScore } from './lib/tips'
@@ -21,14 +27,16 @@ import {
   loadDraft,
   loadMemory,
   loadOutcomes,
+  loadRounds,
   recordOutcomes,
   saveCoupon,
   saveDraft,
   saveMemory,
+  saveRounds,
   setOnboarded,
 } from './lib/storage'
 import { attachIntel } from './lib/fotmob'
-import { fetchLatestDraw, fetchResultMemory } from './lib/svs'
+import { fetchLatestDraw, fetchReviewMemory } from './lib/svs'
 import {
   buildFrame,
   rowCount,
@@ -42,6 +50,7 @@ import type {
   FrameCell,
   OutcomeStat,
   Product,
+  SavedRound,
   Sign,
   TipDecision,
   WeightRow,
@@ -72,6 +81,9 @@ export default function App() {
   >('idle')
   const [, setLoadError] = useState<string | null>(null)
   const [memory, setMemory] = useState(ensureMemory)
+  const [rounds, setRounds] = useState<SavedRound[]>(() =>
+    upsertRounds(loadRounds(), roundsFromMemory(loadMemory())),
+  )
   const [outcomes, setOutcomes] = useState(loadOutcomes)
   const [expanded, setExpanded] = useState<number | null>(1)
   const [savedFlash, setSavedFlash] = useState(false)
@@ -119,20 +131,31 @@ export default function App() {
       setLoadState('loading')
       setLoadError(null)
       try {
-        const [euro, stryk, memE, memS] = await Promise.all([
+        const [euro, stryk, revE, revS] = await Promise.all([
           fetchLatestDraw('europatipset'),
           fetchLatestDraw('stryktipset'),
-          fetchResultMemory('europatipset'),
-          fetchResultMemory('stryktipset'),
+          fetchReviewMemory('europatipset'),
+          fetchReviewMemory('stryktipset'),
         ])
         if (cancelled) return
         setDraws({ europatipset: euro, stryktipset: stryk })
         let merged = upsertMemory(
-          upsertMemory(loadMemory(), [...memE, ...memS]),
+          upsertMemory(loadMemory(), [...revE.rows, ...revS.rows]),
           SEED_MEMORY,
         )
         saveMemory(merged)
         setMemory(merged)
+        const nextRounds = upsertRounds(
+          upsertRounds(loadRounds(), roundsFromMemory(merged)),
+          [
+            ...revE.rounds,
+            ...revS.rounds,
+            roundFromDraw(euro),
+            roundFromDraw(stryk),
+          ],
+        )
+        saveRounds(nextRounds)
+        setRounds(nextRounds)
         setLoadState('live')
 
         // Auto-learn facit from current draws when enough results exist
@@ -140,12 +163,13 @@ export default function App() {
         for (const d of [euro, stryk]) {
           const learned = learnFromFinishedDraw(d, merged)
           merged = learned.memory
-          if (!learned.report.alreadyLearned && learned.report.memoryAdded > 0) {
+          if (learned.report.memoryAdded > 0) {
             notes.push(learned.report.message)
             setOutcomes(learned.outcomes)
           }
         }
         setMemory(merged)
+        setRounds(loadRounds())
         if (notes.length) setLearnNotes(notes)
 
         // Enrich LiveScore-first; FotMob only for gaps (public sources; never invent)
@@ -166,12 +190,13 @@ export default function App() {
           for (const d of [euroD, strykD]) {
             const learned = learnFromFinishedDraw(d, mem2)
             mem2 = learned.memory
-            if (!learned.report.alreadyLearned && learned.report.memoryAdded > 0) {
+            if (learned.report.memoryAdded > 0) {
               notes.push(learned.report.message)
               setOutcomes(learned.outcomes)
             }
           }
           setMemory(mem2)
+          setRounds(loadRounds())
           if (notes.length) setLearnNotes(notes)
         } catch {
           if (!cancelled) setIntelState('error')
@@ -404,6 +429,15 @@ export default function App() {
       }
     }
     setMemory(mem)
+    const synced = upsertRounds(loadRounds(), [
+      ...(['europatipset', 'stryktipset'] as Product[])
+        .map((p) => draws[p])
+        .filter((d): d is Draw => !!d)
+        .map(roundFromDraw),
+      ...roundsFromMemory(mem),
+    ])
+    saveRounds(synced)
+    setRounds(synced)
     setLearnNotes(report.map((r) => r.message))
     setAutopilotFlash(report.map((r) => r.message).join(' · '))
     window.setTimeout(() => setAutopilotFlash(null), 5000)
@@ -532,6 +566,7 @@ export default function App() {
     return (
       <MemoryView
         memory={memory}
+        rounds={rounds}
         influenced={influenced}
         onBack={() => setView('tips')}
       />

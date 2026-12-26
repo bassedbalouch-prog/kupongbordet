@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "start": "node server.mjs",
     "test:spik": "node scripts/verify-spik-no-x.mjs",
-    "test:weights": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-percent-weights.mjs"
+    "test:weights": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-percent-weights.mjs",
+    "test:facit": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-facit-memory.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",
