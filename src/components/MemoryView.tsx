@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { roundsFromMemory, upsertRounds } from '../lib/memory'
+import type { HistoryCoverage } from '../lib/storage'
 import type { MemoryMatch, Product, SavedRound, TipDecision } from '../lib/types'
 
 type Props = {
   memory: MemoryMatch[]
   rounds: SavedRound[]
+  coverage: HistoryCoverage
   influenced: { nr: number; home: string; away: string; decision: TipDecision }[]
   onBack: () => void
 }
@@ -13,7 +15,13 @@ function productLabel(product: Product): string {
   return product === 'stryktipset' ? 'Stryktipset' : 'Europatipset'
 }
 
-export function MemoryView({ memory, rounds, influenced, onBack }: Props) {
+export function MemoryView({
+  memory,
+  rounds,
+  coverage,
+  influenced,
+  onBack,
+}: Props) {
   const [product, setProduct] = useState<Product>('stryktipset')
   const [openKey, setOpenKey] = useState<string | null>(null)
 
@@ -24,6 +32,13 @@ export function MemoryView({ memory, rounds, influenced, onBack }: Props) {
       (r) => r.product === product && r.matches.length >= 10,
     )
   }, [memory, rounds, product])
+
+  const missingHere = coverage.missing.filter((g) => g.product === product)
+  const oldestSaved = reviewRounds
+    .map((r) => r.ymd)
+    .filter(Boolean)
+    .sort()[0]
+  const oldestFetched = coverage.oldest[product] ?? oldestSaved
 
   const openRound = reviewRounds.find(
     (r) => `${r.product}:${r.drawNumber}` === openKey,
@@ -79,6 +94,14 @@ export function MemoryView({ memory, rounds, influenced, onBack }: Props) {
         {memory.length} sparade matcher. Gå tillbaka till en omgång och se hur
         varje match slutade. Nästa kupong läser samma facit: senaste mötet och
         lagets senaste sparade resultat.
+      </p>
+      <p className="muted small">
+        {oldestFetched
+          ? `${productLabel(product)}: sparade omgångar från ${oldestFetched} och framåt.`
+          : `${productLabel(product)}: hämtar äldre omgångar…`}
+        {missingHere.length
+          ? ` Kunde inte hämta ${missingHere.length} omgång${missingHere.length === 1 ? '' : 'ar'}.`
+          : ''}
       </p>
 
       <div className="product-switch" role="tablist">
@@ -149,6 +172,26 @@ export function MemoryView({ memory, rounds, influenced, onBack }: Props) {
           </ul>
         )}
       </div>
+
+      {missingHere.length > 0 && (
+        <div className="panel-block">
+          <h3>Saknade omgångar</h3>
+          <p className="muted small">
+            De här omgångarna gick inte att hämta. Sparade resultat ovan är
+            oförändrade. Inga resultat är påhittade.
+          </p>
+          <ul className="plain-list">
+            {missingHere.map((g) => (
+              <li key={`${g.product}:${g.drawNumber}`}>
+                <strong>
+                  {productLabel(g.product)} {g.drawNumber}
+                </strong>
+                <span>{g.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   )
 }

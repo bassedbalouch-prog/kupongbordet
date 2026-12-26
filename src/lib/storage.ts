@@ -1,4 +1,5 @@
 import { sanitizeFrameNoSpikX } from './tips'
+import type { HistoryGap } from './svs'
 import type {
   MemoryMatch,
   OutcomeStat,
@@ -15,7 +16,14 @@ const KEYS = {
   onboarded: 'kb2:onboarded:v1',
   learned: 'kb2:learned:v1',
   rounds: 'kb2:rounds:v1',
+  history: 'kb2:history:v1',
 } as const
+
+export type HistoryCoverage = {
+  missing: HistoryGap[]
+  oldest: Partial<Record<string, string | null>>
+  newest: Partial<Record<string, string | null>>
+}
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -45,6 +53,18 @@ export function loadRounds(): SavedRound[] {
 
 export function saveRounds(rows: SavedRound[]) {
   writeJSON(KEYS.rounds, rows)
+}
+
+export function loadHistoryCoverage(): HistoryCoverage {
+  return readJSON<HistoryCoverage>(KEYS.history, {
+    missing: [],
+    oldest: {},
+    newest: {},
+  })
+}
+
+export function saveHistoryCoverage(coverage: HistoryCoverage) {
+  writeJSON(KEYS.history, coverage)
 }
 
 export function loadCoupons(): SavedCoupon[] {

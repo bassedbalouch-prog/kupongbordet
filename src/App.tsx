@@ -25,16 +25,19 @@ import {
   getCoupon,
   isOnboarded,
   loadDraft,
+  loadHistoryCoverage,
   loadMemory,
   loadOutcomes,
   loadRounds,
   recordOutcomes,
   saveCoupon,
   saveDraft,
+  saveHistoryCoverage,
   saveMemory,
   saveRounds,
   setOnboarded,
 } from './lib/storage'
+import type { HistoryCoverage } from './lib/storage'
 import { attachIntel } from './lib/fotmob'
 import { fetchLatestDraw, fetchReviewMemory } from './lib/svs'
 import {
@@ -83,6 +86,9 @@ export default function App() {
   const [memory, setMemory] = useState(ensureMemory)
   const [rounds, setRounds] = useState<SavedRound[]>(() =>
     upsertRounds(loadRounds(), roundsFromMemory(loadMemory())),
+  )
+  const [coverage, setCoverage] = useState<HistoryCoverage>(() =>
+    loadHistoryCoverage(),
   )
   const [outcomes, setOutcomes] = useState(loadOutcomes)
   const [expanded, setExpanded] = useState<number | null>(1)
@@ -156,6 +162,19 @@ export default function App() {
         )
         saveRounds(nextRounds)
         setRounds(nextRounds)
+        const nextCoverage: HistoryCoverage = {
+          missing: [...revE.missing, ...revS.missing],
+          oldest: {
+            europatipset: revE.oldestYmd,
+            stryktipset: revS.oldestYmd,
+          },
+          newest: {
+            europatipset: revE.newestYmd,
+            stryktipset: revS.newestYmd,
+          },
+        }
+        saveHistoryCoverage(nextCoverage)
+        setCoverage(nextCoverage)
         setLoadState('live')
 
         // Auto-learn facit from current draws when enough results exist
@@ -567,6 +586,7 @@ export default function App() {
       <MemoryView
         memory={memory}
         rounds={rounds}
+        coverage={coverage}
         influenced={influenced}
         onBack={() => setView('tips')}
       />
