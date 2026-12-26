@@ -280,6 +280,8 @@ export type LiveEnrichment = {
   liveEventId: string | null
   liveHomeId: string | null
   liveAwayId: string | null
+  /** True when the lineups endpoint returned a Lu list (injuries may be empty). */
+  injuriesChecked: boolean
 }
 
 export function emptyLive(note: string): LiveEnrichment {
@@ -299,6 +301,7 @@ export function emptyLive(note: string): LiveEnrichment {
     liveEventId: null,
     liveHomeId: null,
     liveAwayId: null,
+    injuriesChecked: false,
   }
 }
 
@@ -372,13 +375,14 @@ export async function fetchLiveEnrichment(
   ])
 
   const lu = lineupsRes.data
+  const injuriesChecked = Array.isArray(lu?.Lu)
   const injuries = injuriesFromLineups(lu, match.home, match.away)
   const homeSide = lu?.Lu?.find((s) => s.Tnb === 1)
   const awaySide = lu?.Lu?.find((s) => s.Tnb === 2)
 
   return {
     ok: true,
-    note: `LiveScore event ${eid}: form ${formHome.form.length}+${formAway.form.length}, frånvaro ${injuries.length}, formation ${formationStr(homeSide?.Fo) ?? '–'}/${formationStr(awaySide?.Fo) ?? '–'}.`,
+    note: `LiveScore event ${eid}: form ${formHome.form.length}+${formAway.form.length}, frånvaro ${injuriesChecked ? injuries.length : 'okänd'}, formation ${formationStr(homeSide?.Fo) ?? '–'}/${formationStr(awaySide?.Fo) ?? '–'}.`,
     formHome: formHome.form,
     formAway: formAway.form,
     formScoreHome: weightedForm(formHome.form),
@@ -392,6 +396,7 @@ export async function fetchLiveEnrichment(
     liveEventId: eid,
     liveHomeId: homeId || null,
     liveAwayId: awayId || null,
+    injuriesChecked,
   }
 }
 
@@ -426,6 +431,7 @@ export function liveEnrichmentToIntel(live: LiveEnrichment): MatchIntel {
     formationAway: live.formationAway,
     fotmobMatchId: null,
     liveEventId: live.liveEventId,
+    injuriesChecked: live.injuriesChecked,
   }
 }
 
@@ -435,6 +441,7 @@ export function liveEnrichmentToIntel(live: LiveEnrichment): MatchIntel {
  */
 export function liveNeedsFotmob(live: LiveEnrichment): boolean {
   if (!live.ok || !live.liveEventId) return true
+  if (!live.injuriesChecked) return true
   const formThin = live.formHome.length < 3 && live.formAway.length < 3
   const lineupThin =
     !live.formationHome &&
@@ -458,6 +465,7 @@ export function mergeFotmobIntoLive(
       ...liveIntel,
       source: liveIntel.liveEventId ? 'LiveScore' : liveIntel.source,
       sourceNote: `${liveIntel.sourceNote} · ${fotmob.sourceNote}`,
+      injuriesChecked: Boolean(liveIntel.injuriesChecked),
     }
   }
 
@@ -487,6 +495,9 @@ export function mergeFotmobIntoLive(
     formationHome: liveIntel.formationHome ?? fotmob.formationHome,
     formationAway: liveIntel.formationAway ?? fotmob.formationAway,
     fotmobMatchId: fotmob.fotmobMatchId,
+    injuriesChecked: Boolean(
+      liveIntel.injuriesChecked || fotmob.injuriesChecked,
+    ),
   }
 }
 

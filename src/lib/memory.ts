@@ -107,27 +107,74 @@ export type TeamLastResult = {
   teamSign: Sign
 }
 
-/** Most recent saved match for a team (any opponent). */
-export function lastTeamMatch(
-  memory: MemoryMatch[],
-  team: string,
-): TeamLastResult | null {
-  const hits: MemoryMatch[] = []
-  for (const m of memory) {
-    if (teamsMatch(m.home, team) || teamsMatch(m.away, team)) hits.push(m)
-  }
-  if (!hits.length) return null
-  hits.sort((a, b) => {
-    const d = b.ymd.localeCompare(a.ymd)
-    if (d) return d
-    return Number(b.drawNumber) - Number(a.drawNumber)
-  })
-  const row = hits[0]
+function teamResultFromRow(row: MemoryMatch, team: string): TeamLastResult {
   const venue: 'home' | 'away' = teamsMatch(row.home, team) ? 'home' : 'away'
   const opponent = venue === 'home' ? row.away : row.home
   const teamSign: Sign =
     row.result === 'X' ? 'X' : row.result === (venue === 'home' ? '1' : '2') ? '1' : '2'
   return { row, venue, opponent, teamSign }
+}
+
+function teamHits(memory: MemoryMatch[], team: string): MemoryMatch[] {
+  const hits: MemoryMatch[] = []
+  for (const m of memory) {
+    if (teamsMatch(m.home, team) || teamsMatch(m.away, team)) hits.push(m)
+  }
+  hits.sort((a, b) => {
+    const d = b.ymd.localeCompare(a.ymd)
+    if (d) return d
+    return Number(b.drawNumber) - Number(a.drawNumber)
+  })
+  return hits
+}
+
+/** Most recent saved match for a team (any opponent). */
+export function lastTeamMatch(
+  memory: MemoryMatch[],
+  team: string,
+): TeamLastResult | null {
+  const hits = teamHits(memory, team)
+  if (!hits.length) return null
+  return teamResultFromRow(hits[0], team)
+}
+
+export type TeamRecentForm = {
+  /** Newest first: W / D / L from this team's view. */
+  form: string[]
+  score: number | null
+  recent: TeamLastResult[]
+}
+
+function formLetterFromTeamSign(sign: Sign): string {
+  if (sign === '1') return 'W'
+  if (sign === '2') return 'L'
+  return 'D'
+}
+
+function weightedSavedForm(form: string[]): number | null {
+  if (form.length < 2) return null
+  let score = 0
+  let wSum = 0
+  form.forEach((r, i) => {
+    const w = form.length - i
+    wSum += w
+    if (r === 'W') score += w
+    else if (r === 'L') score -= w
+  })
+  return wSum ? score / (wSum / form.length) : null
+}
+
+/** Recent saved facit for a team (any opponent), newest first. */
+export function teamRecentForm(
+  memory: MemoryMatch[],
+  team: string,
+  limit = 5,
+): TeamRecentForm {
+  const recent = teamHits(memory, team)
+    .slice(0, limit)
+    .map((row) => teamResultFromRow(row, team))
+  const form = recent.map((r) => formLetterFromTeamSign(r.teamSign))
+  return { form, score: weightedSavedForm(form), recent }
 }
 
 function matchNrFromId(id: string): number {

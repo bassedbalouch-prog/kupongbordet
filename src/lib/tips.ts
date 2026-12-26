@@ -1,6 +1,6 @@
 import { buildFootballContext } from './football'
-import { injuryLoad, TIPS_BUILD } from './fotmob'
-import { lastTeamMatch, lookupH2H } from './memory'
+import { injuriesKnown, injuryLoad, TIPS_BUILD } from './fotmob'
+import { lastTeamMatch, lookupH2H, teamRecentForm } from './memory'
 import type {
   FrameCell,
   H2HSummary,
@@ -207,9 +207,13 @@ function intelNotes(match: MatchRow): string[] {
           `${i.name} (${i.team}, ${i.detail}, ${i.severity === 'out' ? 'lång frånvaro' : i.severity === 'doubt' ? 'osäker' : 'mindre'})`,
       )
       .join('; ')
-    notes.push(`Tipprelevant frånvaro: ${list}.`)
-  } else if (intel.fotmobMatchId || intel.liveEventId) {
+    notes.push(`Tipprelevant frånvaro (${srcLabel}): ${list}.`)
+  } else if (injuriesKnown(intel)) {
     notes.push('Inga tipprelevanta skador/avstängningar i underlaget.')
+  } else {
+    notes.push(
+      'Skade-/frånvarodata saknas — H2H från appminnet räcker för tipset.',
+    )
   }
   const duty = intel.injuries.filter((i) => i.severity === 'duty')
   if (duty.length) {
@@ -232,7 +236,13 @@ function intelNotes(match: MatchRow): string[] {
   return notes
 }
 
-function formLean(match: MatchRow): {
+function formLean(
+  match: MatchRow,
+  memoryForm?: {
+    home: ReturnType<typeof teamRecentForm>
+    away: ReturnType<typeof teamRecentForm>
+  },
+): {
   lean: Sign | null
   homeScore: number | null
   awayScore: number | null
@@ -240,14 +250,20 @@ function formLean(match: MatchRow): {
   gap: number
 } {
   const intel = match.intel
-  if (!intel) {
+  const intelThin =
+    !intel || (intel.formHome.length < 3 && intel.formAway.length < 3)
+  const useMemory =
+    intelThin &&
+    !!memoryForm &&
+    (memoryForm.home.form.length >= 2 || memoryForm.away.form.length >= 2)
+  if (!intel && !useMemory) {
     return { lean: null, homeScore: null, awayScore: null, note: null, gap: 0 }
   }
-  const h = intel.formHome
-  const a = intel.formAway
-  const hs = intel.formScoreHome
-  const as = intel.formScoreAway
-  const src = intel.source || 'LiveScore'
+  const h = useMemory ? memoryForm!.home.form : (intel?.formHome ?? [])
+  const a = useMemory ? memoryForm!.away.form : (intel?.formAway ?? [])
+  const hs = useMemory ? memoryForm!.home.score : (intel?.formScoreHome ?? null)
+  const as = useMemory ? memoryForm!.away.score : (intel?.formScoreAway ?? null)
+  const src = useMemory ? 'sparat facit' : intel?.source || 'LiveScore'
   const note =
     h.length || a.length
       ? `Form (${src}, viktad): ${match.home} ${h.join(' ') || '–'}${hs != null ? ` (${hs >= 0 ? '+' : ''}${hs.toFixed(1)})` : ''} · ${match.away} ${a.join(' ') || '–'}${as != null ? ` (${as >= 0 ? '+' : ''}${as.toFixed(1)})` : ''}.`
@@ -417,12 +433,16 @@ export function decideTip(
   const notes = intelNotes(match)
   const localH2H = lookupH2H(memory, match.home, match.away)
   const h2h = mergeH2H(localH2H, match.intel)
-  const form = formLean(match)
+  const memHome = teamRecentForm(memory, match.home)
+  const memAway = teamRecentForm(memory, match.away)
+  const form = formLean(match, { home: memHome, away: memAway })
   const football = buildFootballContext(match)
   const srcLabel = match.intel?.source || 'LiveScore'
+  const absenceKnown = injuriesKnown(match.intel)
+  const cardLines: string[] = []
 
   steps.push(
-    `Tips BUILD ${TIPS_BUILD}: LiveScore först, FotMob vid luckor (skador/form/vila/liga) — odds används inte i tippvalet.`,
+    `Tips BUILD ${TIPS_BUILD}: sparat facit + LiveScore först, FotMob vid luckor (skador/form/vila/liga) — odds används inte i tippvalet.`,
   )
   if (match.intel) {
     const { live, fotmob } = sourceParts(match.intel)
@@ -459,14 +479,59 @@ export function decideTip(
   const lastHome = lastTeamMatch(memory, match.home)
   const lastAway = lastTeamMatch(memory, match.away)
   if (lastHome) {
-    steps.push(
-      `${match.home} senast i minnet: ${lastHome.row.score ?? lastHome.row.result} mot ${lastHome.opponent} (${lastHome.row.result}, ${lastHome.row.ymd}).`,
-    )
+    const line = `${match.home} senast i minnet: ${lastHome.row.score ?? lastHome.row.result} mot ${lastHome.opponent} (${lastHome.row.result}, ${lastHome.row.ymd}).`
+    steps.push(line)
+    cardLines.push(line)
   }
   if (lastAway) {
-    steps.push(
-      `${match.away} senast i minnet: ${lastAway.row.score ?? lastAway.row.result} mot ${lastAway.opponent} (${lastAway.row.result}, ${lastAway.row.ymd}).`,
-    )
+    const line = `${match.away} senast i minnet: ${lastAway.row.score ?? lastAway.row.result} mot ${lastAway.opponent} (${lastAway.row.result}, ${lastAway.row.ymd}).`
+    steps.push(line)
+    cardLines.push(line)
+  }
+  if (memHome.form.length) {
+    const line = `${match.home} sparad form: ${memHome.form.join(' ')}.`
+    steps.push(line)
+    cardLines.push(line)
+  }
+  if (memAway.form.length) {
+    const line = `${match.away} sparad form: ${memAway.form.join(' ')}.`
+    steps.push(line)
+    cardLines.push(line)
+  }
+  if (!lastHome && !lastAway && h2h.meetings === 0) {
+    steps.push('Inget sparat facit för de här lagen ännu.')
+  }
+
+  if (absenceKnown) {
+    const homeAbs = injuryLoad(match.intel, 'home')
+    const awayAbs = injuryLoad(match.intel, 'away')
+    if (homeAbs.count || awayAbs.count) {
+      const bits = [
+        homeAbs.count
+          ? `${match.home}: ${homeAbs.names.join(', ')}`
+          : null,
+        awayAbs.count
+          ? `${match.away}: ${awayAbs.names.join(', ')}`
+          : null,
+      ].filter(Boolean)
+      const line = `Frånvaro (${srcLabel}): ${bits.join(' · ')}.`
+      steps.push(line)
+      cardLines.push(line)
+    } else {
+      const line = `Frånvaro kollad (${srcLabel}): inga listade spelare borta.`
+      steps.push(line)
+      cardLines.push(line)
+    }
+  } else {
+    const h2hBit =
+      localH2H.meetings > 0
+        ? `${localH2H.meetings} H2H-möten i appminnet (1×${localH2H.counts['1']} X×${localH2H.counts.X} 2×${localH2H.counts['2']})`
+        : h2h.meetings > 0
+          ? `${h2h.meetings} H2H-möten`
+          : 'senaste sparade resultaten'
+    const line = `Skade-/frånvarodata saknas — tipset går på H2H från appminnet (${h2hBit}).`
+    steps.push(line)
+    cardLines.push(line)
   }
 
   let anchor: Sign
@@ -481,7 +546,16 @@ export function decideTip(
   } else if (form.lean) {
     anchor = form.lean
     steps.push(
-      `Ankare från form (${srcLabel}): ${anchor} (gap ${form.gap.toFixed(1)}).`,
+      `Ankare från form (${form.note?.includes('sparat facit') ? 'sparat facit' : srcLabel}): ${anchor} (gap ${form.gap.toFixed(1)}).`,
+    )
+  } else if (!absenceKnown && localH2H.meetings > 0) {
+    const top = (['1', 'X', '2'] as Sign[]).sort(
+      (a, b) => localH2H.counts[b] - localH2H.counts[a],
+    )[0]
+    anchor = top === 'X' ? (localH2H.counts['1'] >= localH2H.counts['2'] ? '1' : '2') : top
+    memoryInfluence = 'weak'
+    steps.push(
+      `Frånvaro saknas — ankare från H2H i appminnet: ${anchor} (${localH2H.counts[anchor]}/${localH2H.meetings}).`,
     )
   } else if (football.lean) {
     anchor = football.lean
@@ -531,6 +605,9 @@ export function decideTip(
       form.awayScore != null &&
       Math.abs(form.homeScore - form.awayScore) < 1.5)
   const footballChaos = football.rivalry || football.leagueTier === 'cup'
+  // Missing injury lists must not block the tip; H2H from app memory is enough.
+  const h2hEnoughWithoutInjuries =
+    !absenceKnown && (localH2H.meetings > 0 || h2h.meetings > 0)
   const streakAgainst =
     (anchor === '1' &&
       football.streakHome.kind === 'L' &&
@@ -544,9 +621,9 @@ export function decideTip(
   const riskFlags = [
     injuryRisk,
     formAgainst,
-    h2hThin,
+    h2hThin && !h2hEnoughWithoutInjuries,
     h2hMixed,
-    formUncertain && !h2hSolid,
+    formUncertain && !h2hSolid && !h2hEnoughWithoutInjuries,
     !!(bias?.preferHedge),
     footballChaos,
     streakAgainst,
@@ -586,7 +663,7 @@ export function decideTip(
     injuryHeavy ||
     footballChaos ||
     riskFlags >= 3 ||
-    (h2hThin && formUncertain) ||
+    (h2hThin && formUncertain && !h2hEnoughWithoutInjuries) ||
     (h2hMixed && injuryRisk)
   ) {
     frame = ['1', 'X', '2']
@@ -680,6 +757,7 @@ export function decideTip(
     steps,
     h2h: h2h.meetings ? h2h : null,
     intelNotes: notes,
+    cardLines,
   })
 }
 

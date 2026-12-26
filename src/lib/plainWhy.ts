@@ -25,7 +25,7 @@ export function plainWhy(decision: TipDecision, match?: MatchRow): string {
     .reverse()
     .find(
       (s) =>
-        /Halvgardering|Helgardering|Spik |Osäkerhet|Skade|Frånvaro|H2H|form|Ankare|gardering|Kalibrering|derby|cup|streak|Vila|rival/i.test(
+        /Halvgardering|Helgardering|Spik |Osäkerhet|Skade|Frånvaro|H2H|form|Ankare|gardering|Kalibrering|derby|cup|streak|Vila|rival|minnet|sparad form|appminnet/i.test(
           s,
         ) && !/odds används inte|Folkstreck visas/i.test(s),
     )
@@ -73,6 +73,8 @@ export function whyChips(decision: TipDecision, match?: MatchRow): string[] {
   const chips: string[] = []
   if (decision.memoryInfluence === 'confirmed') chips.push('H2H stöder')
   if (decision.memoryInfluence === 'broke_spike') chips.push('H2H bryter')
+  if (decision.steps.some((s) => /senast i minnet|sparad form/.test(s)))
+    chips.push('Minne')
   if (match) {
     const fb = buildFootballContext(match)
     if (fb.rivalry) chips.push('Derby')
@@ -82,6 +84,8 @@ export function whyChips(decision: TipDecision, match?: MatchRow): string[] {
   }
   if (match?.intel?.injuries?.some((i) => i.severity === 'out' || i.severity === 'doubt'))
     chips.push('Skador')
+  if (decision.steps.some((s) => /frånvarodata saknas|Skade-\/frånvarodata saknas/i.test(s)))
+    chips.push('H2H-reserv')
   if (
     match?.status !== 'finished' &&
     !match?.intel?.liveEventId &&
@@ -89,5 +93,5 @@ export function whyChips(decision: TipDecision, match?: MatchRow): string[] {
   ) {
     chips.push('Saknar underlag')
   }
-  return chips.slice(0, 3)
+  return chips.slice(0, 4)
 }

@@ -94,7 +94,7 @@ export function buildAlerts(opts: {
           .map((m) => `${String(m.nr).padStart(2, '0')} ${m.home}–${m.away}`)
           .join(' · ') +
           (missing.length > 3 ? ' …' : '') +
-          '. Tipsen garderar försiktigare där.',
+          '. Tipsen använder H2H från appminnet där frånvaro saknas.',
       })
     }
   } else if (intelState === 'error') {

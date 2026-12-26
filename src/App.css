@@ -775,6 +775,18 @@ button {
   color: var(--ink);
 }
 
+.match-memory {
+  margin: 0.2rem 0 0.45rem;
+  padding: 0 0 0 1.05rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.match-memory li + li {
+  margin-top: 0.18rem;
+}
+
 .why-label {
   color: var(--lime);
   font-weight: 700;

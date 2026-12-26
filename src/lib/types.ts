@@ -71,6 +71,11 @@ export type MatchIntel = {
   fotmobMatchId: number | null
   /** LiveScore event id when enrichment found a matching fixture. */
   liveEventId?: string | null
+  /**
+   * True when LiveScore (or FotMob fallback) actually returned a lineup /
+   * unavailable list. False or missing means injury data was not checked.
+   */
+  injuriesChecked?: boolean
 }
 
 export type MatchRow = {
@@ -112,6 +117,8 @@ export type TipDecision = {
   steps: string[]
   h2h: H2HSummary | null
   intelNotes: string[]
+  /** Visible card lines: saved facit lookup + injuries or H2H fallback. */
+  cardLines?: string[]
 }
 
 export type H2HSummary = {

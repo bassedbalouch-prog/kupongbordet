@@ -8,7 +8,7 @@ import {
 import type { InjurySeverity, MatchIntel, MatchRow, Sign } from './types'
 
 /** Tip-product PWA stamp — verify in prod JS after deploy. */
-export const TIPS_BUILD = '20261226a-facit-memory'
+export const TIPS_BUILD = '20261226b-history-injuries'
 
 const PROXY = '/api/fotmob'
 
@@ -127,6 +127,7 @@ function emptyIntel(note: string): MatchIntel {
     formationAway: null,
     fotmobMatchId: null,
     liveEventId: null,
+    injuriesChecked: false,
   }
 }
 
@@ -224,6 +225,7 @@ export async function fetchMatchIntel(
     }>(`/api/data/matchDetails?matchId=${found.id}`)
 
     const lu = details.content?.lineup
+    const injuriesChecked = !!(lu?.homeTeam || lu?.awayTeam)
     const injuries: MatchIntel['injuries'] = []
     for (const side of ['homeTeam', 'awayTeam'] as const) {
       const team = lu?.[side]
@@ -313,6 +315,7 @@ export async function fetchMatchIntel(
       formationHome: lu?.homeTeam?.formation ?? null,
       formationAway: lu?.awayTeam?.formation ?? null,
       fotmobMatchId: found.id,
+      injuriesChecked,
     }
   } catch (err) {
     return emptyIntel(
@@ -344,6 +347,15 @@ export async function attachIntel(matches: MatchRow[]): Promise<MatchRow[]> {
   await Promise.all(Array.from({ length: workers }, () => worker()))
   const byNr = new Map(out.map((m) => [m.nr, m]))
   return matches.map((m) => byNr.get(m.nr) ?? m)
+}
+
+/** True when a source actually returned lineup / unavailable players. */
+export function injuriesKnown(
+  intel: MatchIntel | null | undefined,
+): boolean {
+  if (!intel) return false
+  if (typeof intel.injuriesChecked === 'boolean') return intel.injuriesChecked
+  return intel.injuries.length > 0
 }
 
 /** Tip-driving injury load on a side (home=1, away=2). */

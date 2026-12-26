@@ -101,6 +101,14 @@ export function MatchCard({
         <span className="why-label">Därför</span> {why}
       </p>
 
+      {decision.cardLines?.length ? (
+        <ul className="match-memory">
+          {decision.cardLines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
+
       <button type="button" className="linkish" onClick={onToggle}>
         {expanded ? 'Dölj detaljer' : 'Mer underlag'}
       </button>
