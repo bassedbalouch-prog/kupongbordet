@@ -401,7 +401,179 @@ function sourceNameFromUrl(baseName, url, html) {
   return baseName
 }
 
-function candidateSources() {
+function candidateSources(product) {
+  if (product === 'stryktipset') return strykSources()
+  return euroSources()
+}
+
+function strykSources() {
+  return [
+    {
+      id: 'aftonbladet',
+      name: 'Aftonbladet',
+      hubs: ['https://www.aftonbladet.se/tagg/stryktipset'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter(
+          (u) =>
+            /\/sportbladet\/speltips\//i.test(u) &&
+            new RegExp(`stryktipset-0?${d}-0?${m}`, 'i').test(u),
+        )
+      },
+    },
+    {
+      id: 'bettingstugan',
+      name: 'Bettingstugan',
+      hubs: [
+        'https://bettingstugan.se/speltips/',
+        'https://bettingstugan.se/stryktipset',
+      ],
+      multi: true,
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter((u) =>
+          new RegExp(`/speltips/stryktipset-[a-z0-9-]*0?${d}-0?${m}`, 'i').test(u),
+        )
+      },
+    },
+    {
+      id: 'hockeynews',
+      name: 'HockeyNews',
+      hubs: ['https://hockeynews.se/speltips/'],
+      pick(links) {
+        return links.filter((u) => /stryktipset/i.test(u))
+      },
+    },
+    {
+      id: 'spelkanalen',
+      name: 'Spelkanalen',
+      hubs: ['https://spelkanalen.se/speltips/'],
+      pick(links, draw) {
+        const n = String(draw.drawNumber || '')
+        const direct = n
+          ? [`https://spelkanalen.se/speltips/stryktipset-omgang-${n}`]
+          : []
+        return [
+          ...direct,
+          ...links.filter((u) =>
+            n
+              ? u.includes(`stryktipset-omgang-${n}`)
+              : /stryktipset-omgang-\d+/i.test(u),
+          ),
+        ]
+      },
+    },
+    {
+      id: 'rekatochklart',
+      name: 'Rekatochklart',
+      hubs: ['https://www.rekatochklart.com/tips/stryktipset/'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter((u) =>
+          new RegExp(`stryktipset-tips-0?${d}-0?${m}`, 'i').test(u),
+        )
+      },
+    },
+    {
+      id: 'spelcash',
+      name: 'Spelcash',
+      hubs: ['https://spelcash.se/stryktipset/'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return [
+          `https://spelcash.se/stryktipset/stryktipset-${d}-${m}/`,
+          ...links.filter((u) =>
+            new RegExp(`stryktipset-0?${d}-0?${m}`, 'i').test(u),
+          ),
+        ]
+      },
+    },
+    {
+      id: 'liverattning',
+      name: 'Liverättning',
+      hubs: ['https://liverattning.se/stryktipset'],
+      pick(links, draw) {
+        const { ymd } = stockholmParts(draw.closeTime)
+        return [
+          `https://liverattning.se/stryktipset/tips-${ymd}`,
+          ...links.filter((u) => u.includes(`tips-${ymd}`)),
+        ]
+      },
+    },
+    {
+      id: 'fotbollskanalen',
+      name: 'Fotbollskanalen',
+      hubs: ['https://www.fotbollskanalen.se/stryktipset/'],
+      pick(links) {
+        return links
+          .filter((u) => /\/artiklar\/stryktipset\//i.test(u))
+          .slice(0, 5)
+      },
+    },
+    {
+      id: 'scorelylab',
+      name: 'ScorelyLab',
+      hubs: [],
+      pick() {
+        return ['https://scorelylab.com/stryktipset']
+      },
+    },
+    {
+      id: 'speltips',
+      name: 'Speltips.se',
+      hubs: ['https://speltips.se/stryktipset', 'https://speltips.se/'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter(
+          (u) => /stryktipset/i.test(u) && new RegExp(`0?${d}-0?${m}`).test(u),
+        )
+      },
+    },
+    {
+      id: 'expressen',
+      name: 'Expressen',
+      hubs: ['https://www.expressen.se/sport/tips/', 'https://www.expressen.se/sport/'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter(
+          (u) =>
+            /stryktipset/i.test(u) &&
+            new RegExp(`0?${d}[-/]0?${m}`).test(u),
+        )
+      },
+    },
+    {
+      id: 'hurbra',
+      name: 'Hurbra',
+      hubs: ['https://hurbra.se/stryktipset/', 'https://hurbra.se/'],
+      pick(links, draw) {
+        const { day, month } = stockholmParts(draw.closeTime)
+        const d = String(Number(day))
+        const m = String(Number(month))
+        return links.filter(
+          (u) =>
+            /stryktipset/i.test(u) &&
+            !/resultat/i.test(u) &&
+            new RegExp(`0?${d}[-/]?0?${m}`).test(u),
+        )
+      },
+    },
+  ]
+}
+
+function euroSources() {
   return [
     {
       id: 'aftonbladet',
@@ -655,6 +827,7 @@ async function readOneArticle(url, source, draw) {
  * @param {{ drawNumber: string|number, closeTime?: string, matches: TipMatch[] }} draw
  */
 export async function readEuroTips(draw) {
+  const product = draw.product === 'stryktipset' ? 'stryktipset' : 'europatipset'
   const matches = (draw.matches || []).map((m) => ({
     nr: Number(m.nr),
     home: String(m.home || ''),
@@ -663,10 +836,11 @@ export async function readEuroTips(draw) {
   const ctx = {
     drawNumber: String(draw.drawNumber || ''),
     closeTime: draw.closeTime || '',
+    product,
     matches,
   }
   const fetchedAt = new Date().toISOString()
-  const sources = candidateSources()
+  const sources = candidateSources(product)
 
   const hubJobs = sources.map(async (source) => {
     const links = []
@@ -724,17 +898,18 @@ export async function readEuroTips(draw) {
   }
 
   // One counted source per publisher, except Bettingstugan tipsters.
-  // Tipset.spelkanalen repeats Spelkanalen and is not fetched.
-  const deduped = []
-  const seenPub = new Set()
+  // If a publisher has several articles, keep the one with most written signs.
+  const best = new Map()
   for (const art of read) {
     const pub = /bettingstugan/i.test(art.name)
       ? art.name.toLowerCase()
       : art.name.split('·')[0].trim().toLowerCase()
-    if (seenPub.has(pub)) continue
-    seenPub.add(pub)
-    deduped.push(art)
+    const prev = best.get(pub)
+    if (!prev || (art.matchesWithSigns || 0) > (prev.matchesWithSigns || 0)) {
+      best.set(pub, art)
+    }
   }
+  const deduped = [...best.values()]
 
   const matchRows = matches.map((m) => {
     /** @type {SignCounts} */

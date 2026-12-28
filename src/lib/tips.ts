@@ -768,7 +768,7 @@ export function decideTip(
 
 /**
  * Europatipset only: Swedish written tips are support, not the sole input.
- * Stryktipset never carries euroTips, so this is a no-op there.
+ * Used for both Europatipset and Stryktipset when live signs were read.
  */
 export function applyEuroTipSupport(
   match: MatchRow,

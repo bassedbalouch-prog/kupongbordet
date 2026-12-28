@@ -145,6 +145,7 @@ async function handleEuroTips(req, res) {
     const result = await readEuroTips({
       drawNumber: body.drawNumber,
       closeTime: body.closeTime,
+      product: body.product,
       matches: body.matches || [],
     })
     send(res, 200, JSON.stringify(result), {

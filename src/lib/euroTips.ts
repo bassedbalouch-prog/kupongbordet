@@ -30,6 +30,7 @@ export async function fetchEuroTips(draw: Draw): Promise<EuroTipsPayload> {
     body: JSON.stringify({
       drawNumber: draw.drawNumber,
       closeTime: draw.closeTime,
+      product: draw.product,
       matches: draw.matches.map((m) => ({
         nr: m.nr,
         home: m.home,

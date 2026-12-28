@@ -86,6 +86,7 @@ export default function App() {
   >('idle')
   const [euroTips, setEuroTips] = useState<EuroTipsPayload | null>(null)
   const euroTipsRef = useRef<EuroTipsPayload | null>(null)
+  const strykTipsRef = useRef<EuroTipsPayload | null>(null)
   const [euroTipsState, setEuroTipsState] = useState<
     'idle' | 'loading' | 'ready' | 'error'
   >('idle')
@@ -210,7 +211,10 @@ export default function App() {
             ...euro,
             matches: attachEuroTips(euroI, euroTipsRef.current),
           }
-          const strykD = { ...stryk, matches: strykI }
+          const strykD = {
+            ...stryk,
+            matches: attachEuroTips(strykI, strykTipsRef.current),
+          }
           setDraws({ europatipset: euroD, stryktipset: strykD })
           setIntelState('ready')
 
@@ -246,24 +250,26 @@ export default function App() {
     }
   }, [])
 
-  // Re-read tips when the Europatipset coupon is shown again.
+  // Re-read Swedish signs when either coupon is opened.
   useEffect(() => {
-    if (view !== 'tips' || product !== 'europatipset') return
-    const euro = draws.europatipset
-    if (!euro?.matches.length || loadState !== 'live') return
+    if (view !== 'tips') return
+    if (product !== 'europatipset' && product !== 'stryktipset') return
+    const currentDraw = draws[product]
+    if (!currentDraw?.matches.length || loadState !== 'live') return
     let cancelled = false
     setEuroTipsState('loading')
-    fetchEuroTips(euro)
+    fetchEuroTips(currentDraw)
       .then((payload) => {
         if (cancelled) return
-        euroTipsRef.current = payload
+        if (product === 'europatipset') euroTipsRef.current = payload
+        else strykTipsRef.current = payload
         setEuroTips(payload)
         setDraws((prev) => {
-          const current = prev.europatipset
+          const current = prev[product]
           if (!current) return prev
           return {
             ...prev,
-            europatipset: {
+            [product]: {
               ...current,
               matches: attachEuroTips(current.matches, payload),
             },
@@ -277,7 +283,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [view, product, draws.europatipset?.drawNumber, loadState])
+  }, [view, product, draws.europatipset?.drawNumber, draws.stryktipset?.drawNumber, loadState])
 
   // Rebuild frame when draw identity, intel, or shape counts change
   useEffect(() => {
@@ -295,9 +301,7 @@ export default function App() {
       draft.drawNumber === draw.drawNumber &&
       draft.frame.length === draw.matches.length &&
       (intelState !== 'ready' ||
-        (draw.product === 'europatipset' &&
-          euroTipsState !== 'ready' &&
-          euroTipsState !== 'error'))
+        (euroTipsState !== 'ready' && euroTipsState !== 'error'))
 
     const raw = useDraft
       ? draft!.frame
@@ -385,7 +389,7 @@ export default function App() {
     if (
       loadState === 'loading' ||
       intelState === 'loading' ||
-      (draw.product === 'europatipset' && euroTipsState === 'loading')
+      euroTipsState === 'loading'
     ) {
       setAutopilotFlash('Väntar på underlag…')
       setRunAutopilotOnReady(true)
@@ -517,7 +521,7 @@ export default function App() {
   useEffect(() => {
     if (!runAutopilotOnReady) return
     if (loadState === 'loading' || intelState === 'loading') return
-    if (draw.product === 'europatipset' && euroTipsState === 'loading') return
+    if (euroTipsState === 'loading') return
     if (!draw.matches.length) return
     runAutopilot()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -761,7 +765,7 @@ export default function App() {
         onClear={clearShapeForm}
       />
 
-      {product === 'europatipset' && (
+      {(product === 'europatipset' || product === 'stryktipset') && (
         <p className="euro-tips-banner">
           {euroTipsState === 'loading'
             ? 'Läser svenska tipssidor för den öppna omgången…'

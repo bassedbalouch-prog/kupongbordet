@@ -28,11 +28,13 @@ export default async function handler(req, res) {
     const url = new URL(req.url || '/', 'http://localhost')
     let drawNumber = url.searchParams.get('draw') || ''
     let closeTime = url.searchParams.get('close') || ''
+    let product = url.searchParams.get('product') || 'europatipset'
     let matches = []
     if (req.method === 'POST') {
       const body = await readBody(req)
       drawNumber = String(body.drawNumber || drawNumber)
       closeTime = String(body.closeTime || closeTime)
+      product = String(body.product || product)
       matches = Array.isArray(body.matches) ? body.matches : []
     }
     if (!matches.length) {
@@ -41,7 +43,7 @@ export default async function handler(req, res) {
       res.end(JSON.stringify({ error: 'matches required' }))
       return
     }
-    const result = await readEuroTips({ drawNumber, closeTime, matches })
+    const result = await readEuroTips({ drawNumber, closeTime, product, matches })
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify(result))
