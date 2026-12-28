@@ -1,6 +1,9 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/eurotips.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     { "source": "/api/svs/:path*", "destination": "/api/svs?path=/:path*" },
     { "source": "/api/fotmob/:path*", "destination": "/api/fotmob?path=/:path*" },

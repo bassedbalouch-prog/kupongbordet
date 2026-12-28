@@ -128,8 +128,36 @@ const server = http.createServer((req, res) => {
     proxyLive(req, res, url.slice('/api/livescore'.length))
     return
   }
+  if (url.startsWith('/api/eurotips')) {
+    handleEuroTips(req, res)
+    return
+  }
   serveStatic(req, res)
 })
+
+async function handleEuroTips(req, res) {
+  try {
+    const { readEuroTips } = await import('./shared/euroTips.mjs')
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const raw = Buffer.concat(chunks).toString('utf8')
+    const body = raw.trim() ? JSON.parse(raw) : {}
+    const result = await readEuroTips({
+      drawNumber: body.drawNumber,
+      closeTime: body.closeTime,
+      matches: body.matches || [],
+    })
+    send(res, 200, JSON.stringify(result), {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, max-age=0',
+      'Access-Control-Allow-Origin': '*',
+    })
+  } catch (err) {
+    send(res, 502, JSON.stringify({ error: String(err) }), {
+      'Content-Type': 'application/json',
+    })
+  }
+}
 
 async function proxyLive(req, res, subpath) {
   try {

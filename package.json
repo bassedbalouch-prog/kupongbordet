@@ -13,7 +13,8 @@
     "test:weights": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-percent-weights.mjs",
     "test:facit": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-facit-memory.mjs",
     "test:history": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-tips-history-injuries.mjs",
-    "test:rounds": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-past-rounds.mjs"
+    "test:rounds": "node --experimental-strip-types --experimental-loader ./scripts/ts-loader.mjs scripts/verify-past-rounds.mjs",
+    "test:eurotips": "node scripts/verify-euro-tips.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertStrip } from './components/AlertStrip'
 import { CouponDock } from './components/CouponDock'
 import { DagensView } from './components/DagensView'
@@ -39,6 +39,8 @@ import {
 } from './lib/storage'
 import type { HistoryCoverage } from './lib/storage'
 import { attachIntel } from './lib/fotmob'
+import { attachEuroTips, fetchEuroTips } from './lib/euroTips'
+import type { EuroTipsPayload } from './lib/euroTips'
 import { fetchLatestDraw, fetchReviewMemory } from './lib/svs'
 import {
   buildFrame,
@@ -80,6 +82,11 @@ export default function App() {
     'loading',
   )
   const [intelState, setIntelState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >('idle')
+  const [euroTips, setEuroTips] = useState<EuroTipsPayload | null>(null)
+  const euroTipsRef = useRef<EuroTipsPayload | null>(null)
+  const [euroTipsState, setEuroTipsState] = useState<
     'idle' | 'loading' | 'ready' | 'error'
   >('idle')
   const [, setLoadError] = useState<string | null>(null)
@@ -199,7 +206,10 @@ export default function App() {
             attachIntel(stryk.matches),
           ])
           if (cancelled) return
-          const euroD = { ...euro, matches: euroI }
+          const euroD = {
+            ...euro,
+            matches: attachEuroTips(euroI, euroTipsRef.current),
+          }
           const strykD = { ...stryk, matches: strykI }
           setDraws({ europatipset: euroD, stryktipset: strykD })
           setIntelState('ready')
@@ -236,6 +246,39 @@ export default function App() {
     }
   }, [])
 
+  // Re-read tips when the Europatipset coupon is shown again.
+  useEffect(() => {
+    if (view !== 'tips' || product !== 'europatipset') return
+    const euro = draws.europatipset
+    if (!euro?.matches.length || loadState !== 'live') return
+    let cancelled = false
+    setEuroTipsState('loading')
+    fetchEuroTips(euro)
+      .then((payload) => {
+        if (cancelled) return
+        euroTipsRef.current = payload
+        setEuroTips(payload)
+        setDraws((prev) => {
+          const current = prev.europatipset
+          if (!current) return prev
+          return {
+            ...prev,
+            europatipset: {
+              ...current,
+              matches: attachEuroTips(current.matches, payload),
+            },
+          }
+        })
+        setEuroTipsState('ready')
+      })
+      .catch(() => {
+        if (!cancelled) setEuroTipsState('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [view, product, draws.europatipset?.drawNumber, loadState])
+
   // Rebuild frame when draw identity, intel, or shape counts change
   useEffect(() => {
     if (!draw.matches.length) return
@@ -251,7 +294,10 @@ export default function App() {
       draft.product === draw.product &&
       draft.drawNumber === draw.drawNumber &&
       draft.frame.length === draw.matches.length &&
-      intelState !== 'ready'
+      (intelState !== 'ready' ||
+        (draw.product === 'europatipset' &&
+          euroTipsState !== 'ready' &&
+          euroTipsState !== 'error'))
 
     const raw = useDraft
       ? draft!.frame
@@ -275,6 +321,7 @@ export default function App() {
     draw.drawNumber,
     draw.matches.length,
     intelState,
+    euroTipsState,
     shapeParsed.shape,
     hedgeBias.preferHedge,
   ]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -335,7 +382,11 @@ export default function App() {
 
   /** One-tap: clear form → natural tips → conviction weights → draft. */
   function runAutopilot() {
-    if (loadState === 'loading' || intelState === 'loading') {
+    if (
+      loadState === 'loading' ||
+      intelState === 'loading' ||
+      (draw.product === 'europatipset' && euroTipsState === 'loading')
+    ) {
       setAutopilotFlash('Väntar på underlag…')
       setRunAutopilotOnReady(true)
       return
@@ -466,10 +517,18 @@ export default function App() {
   useEffect(() => {
     if (!runAutopilotOnReady) return
     if (loadState === 'loading' || intelState === 'loading') return
+    if (draw.product === 'europatipset' && euroTipsState === 'loading') return
     if (!draw.matches.length) return
     runAutopilot()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runAutopilotOnReady, loadState, intelState, draw.product, draw.drawNumber])
+  }, [
+    runAutopilotOnReady,
+    loadState,
+    intelState,
+    euroTipsState,
+    draw.product,
+    draw.drawNumber,
+  ])
 
   const alerts = useMemo(
     () =>
@@ -701,6 +760,18 @@ export default function App() {
         onApply={applyShapeForm}
         onClear={clearShapeForm}
       />
+
+      {product === 'europatipset' && (
+        <p className="euro-tips-banner">
+          {euroTipsState === 'loading'
+            ? 'Läser svenska tipssidor för den öppna omgången…'
+            : euroTipsState === 'error'
+              ? 'Svenska tipssidor kunde inte läsas. Tipset går på appens analys.'
+              : euroTips
+                ? `Svenska tips lästa ${new Date(euroTips.fetchedAt).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}: ${euroTips.sourcesRead.length} källor. ${euroTips.sourcesRead.map((s) => s.name).join(', ') || 'inga'}.`
+                : 'Svenska tips läses när kupongen öppnas.'}
+        </p>
+      )}
 
       <main className="match-list">
         {draw.matches.map((m, i) => (

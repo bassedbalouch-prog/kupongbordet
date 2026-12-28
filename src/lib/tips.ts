@@ -442,7 +442,7 @@ export function decideTip(
   const cardLines: string[] = []
 
   steps.push(
-    `Tips BUILD ${TIPS_BUILD}: sparat facit + LiveScore först, FotMob vid luckor (skador/form/vila/liga) — odds används inte i tippvalet.`,
+    `Tips BUILD ${TIPS_BUILD}: sparat facit + LiveScore först, FotMob vid luckor (skador/form/vila/liga) — odds används inte i tippvalet. Europatipset väger också in lästa svenska tecken.`,
   )
   if (match.intel) {
     const { live, fotmob } = sourceParts(match.intel)
@@ -749,16 +749,123 @@ export function decideTip(
   frame = resolved.frame
   kind = resolved.kind
 
-  return sanitizeDecisionNoSpikX({
+  const blended = applyEuroTipSupport(
+    match,
+    {
+      frame,
+      kind,
+      favorite: anchor,
+      memoryInfluence,
+      steps,
+      h2h: h2h.meetings ? h2h : null,
+      intelNotes: notes,
+      cardLines,
+    },
+  )
+
+  return sanitizeDecisionNoSpikX(blended)
+}
+
+/**
+ * Europatipset only: Swedish written tips are support, not the sole input.
+ * Stryktipset never carries euroTips, so this is a no-op there.
+ */
+export function applyEuroTipSupport(
+  match: MatchRow,
+  decision: TipDecision,
+): TipDecision {
+  const support = match.euroTips
+  if (!support || support.sourceCount <= 0) {
+    if (support) {
+      return {
+        ...decision,
+        steps: [
+          ...decision.steps,
+          'Svenska tips: inga läsbara tecken — tipset går på appens analys.',
+        ],
+      }
+    }
+    return decision
+  }
+
+  const steps = [...decision.steps]
+  const names = support.tips
+    .map((t) => `${t.name} ${t.sign}`)
+    .join(', ')
+  steps.push(
+    `Svenska tips (${support.sourceCount} källor): 1:${support.counts['1']} X:${support.counts.X} 2:${support.counts['2']}. ${names}.`,
+  )
+
+  let frame = [...decision.frame]
+  let kind = decision.kind
+  const n = support.sourceCount
+  const half = Math.max(1, Math.ceil(n / 2))
+  const ranked = (['1', 'X', '2'] as Sign[]).sort(
+    (a, b) => support.counts[b] - support.counts[a] || a.localeCompare(b),
+  )
+  const top = ranked[0]
+  const topCount = support.counts[top]
+  const uniqueTop =
+    support.counts[ranked[1]] < topCount ? top : null
+
+  // A spike needs tip support when sources were read. Tips never make sole X.
+  if (kind === 'spik' && frame.length === 1) {
+    const spike = frame[0]
+    const spikeCount = support.counts[spike]
+    const rival = ranked.find((s) => s !== spike && support.counts[s] > spikeCount)
+    if (spikeCount < half || rival) {
+      const extra =
+        rival && rival !== 'X'
+          ? rival
+          : uniqueTop && uniqueTop !== spike
+            ? uniqueTop
+            : spike === '1'
+              ? 'X'
+              : 'X'
+      frame = sortFrame([spike, extra === spike ? 'X' : extra])
+      if (frame.length === 1) frame = sortFrame([spike, 'X'])
+      kind = 'halvgardering'
+      steps.push(
+        `Spiken ${spike} saknar tillräckligt tippstöd (${spikeCount}/${n}) — halvgardering ${frame.join('')}.`,
+      )
+    }
+  }
+
+  // Add a sign that at least half the read sources include, without dropping the app sign.
+  for (const s of ['1', 'X', '2'] as Sign[]) {
+    if (support.counts[s] >= half && !frame.includes(s) && frame.length < 3) {
+      frame = sortFrame([...frame, s])
+      steps.push(
+        `Tipstöd för ${s} (${support.counts[s]}/${n}) läggs till appens ${decision.frame.join('')}.`,
+      )
+    }
+  }
+
+  if (uniqueTop && uniqueTop !== 'X' && !frame.includes(uniqueTop) && frame.length < 3) {
+    frame = sortFrame([...frame, uniqueTop])
+    steps.push(
+      `Tydligast tippstöd är ${uniqueTop} (${topCount}/${n}) — tecknet tas med tillsammans med analysen.`,
+    )
+  }
+
+  if (frame.length === 1 && frame[0] === 'X') {
+    const cover = decision.favorite === '2' ? '2' : '1'
+    frame = sortFrame(['X', cover])
+  }
+
+  kind =
+    frame.length === 1 && (frame[0] === '1' || frame[0] === '2')
+      ? 'spik'
+      : frame.length === 2
+        ? 'halvgardering'
+        : 'helgardering'
+
+  return {
+    ...decision,
     frame,
     kind,
-    favorite: anchor,
-    memoryInfluence,
     steps,
-    h2h: h2h.meetings ? h2h : null,
-    intelNotes: notes,
-    cardLines,
-  })
+  }
 }
 
 export function buildFrame(

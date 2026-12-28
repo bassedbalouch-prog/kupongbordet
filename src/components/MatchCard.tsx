@@ -97,6 +97,29 @@ export function MatchCard({
         })}
       </div>
 
+      {match.euroTips ? (
+        <div className="euro-tips">
+          <p className="euro-tips-counts">
+            Svenska tips · 1: {match.euroTips.counts['1']} · X:{' '}
+            {match.euroTips.counts.X} · 2: {match.euroTips.counts['2']}
+            {match.euroTips.sourceCount
+              ? ` · ${match.euroTips.sourceCount} källor`
+              : ' · inga lästa tecken'}
+          </p>
+          {match.euroTips.tips.length ? (
+            <p className="euro-tips-sources">
+              {match.euroTips.tips
+                .map((t) => `${t.name} ${t.sign}`)
+                .join(' · ')}
+            </p>
+          ) : (
+            <p className="euro-tips-sources">
+              Inga skrivna tecken lästes för den här matchen.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       <p className="match-why">
         <span className="why-label">Därför</span> {why}
       </p>

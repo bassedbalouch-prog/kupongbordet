@@ -93,6 +93,14 @@ export type MatchRow = {
   score?: string
   status: 'open' | 'finished' | 'closed'
   intel?: MatchIntel | null
+  /** Live Swedish sign support for Europatipset. Display + tip blend only. */
+  euroTips?: {
+    counts: Record<Sign, number>
+    sourceCount: number
+    tips: { name: string; sign: string; url: string }[]
+    fetchedAt: string
+    sourcesRead: string[]
+  } | null
 }
 
 export type Draw = {
