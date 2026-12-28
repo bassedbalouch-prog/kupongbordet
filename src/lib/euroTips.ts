@@ -23,25 +23,32 @@ export type EuroTipsPayload = {
 }
 
 export async function fetchEuroTips(draw: Draw): Promise<EuroTipsPayload> {
-  const res = await fetch('/api/eurotips', {
-    method: 'POST',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      drawNumber: draw.drawNumber,
-      closeTime: draw.closeTime,
-      product: draw.product,
-      matches: draw.matches.map((m) => ({
-        nr: m.nr,
-        home: m.home,
-        away: m.away,
-      })),
-    }),
-  })
-  if (!res.ok) {
-    throw new Error(`eurotips ${res.status}`)
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), 28000)
+  try {
+    const res = await fetch('/api/eurotips', {
+      method: 'POST',
+      cache: 'no-store',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        drawNumber: draw.drawNumber,
+        closeTime: draw.closeTime,
+        product: draw.product,
+        matches: draw.matches.map((m) => ({
+          nr: m.nr,
+          home: m.home,
+          away: m.away,
+        })),
+      }),
+    })
+    if (!res.ok) {
+      throw new Error(`eurotips ${res.status}`)
+    }
+    return (await res.json()) as EuroTipsPayload
+  } finally {
+    window.clearTimeout(timer)
   }
-  return (await res.json()) as EuroTipsPayload
 }
 
 export function attachEuroTips(

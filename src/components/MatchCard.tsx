@@ -6,6 +6,8 @@ type Props = {
   decision: TipDecision
   frame: FrameCell
   expanded: boolean
+  tipsPending?: boolean
+  tipsError?: boolean
   onToggle: () => void
   onToggleSign: (sign: Sign) => void
 }
@@ -21,6 +23,8 @@ export function MatchCard({
   decision,
   frame,
   expanded,
+  tipsPending = false,
+  tipsError = false,
   onToggle,
   onToggleSign,
 }: Props) {
@@ -117,6 +121,14 @@ export function MatchCard({
               Inga skrivna tecken lästes för den här matchen.
             </p>
           )}
+        </div>
+      ) : tipsPending || tipsError ? (
+        <div className="euro-tips">
+          <p className="euro-tips-counts">
+            {tipsError
+              ? 'Svenska tips kunde inte läsas. Tipset går på appens analys.'
+              : 'Svenska tips läses från aktuella sidor…'}
+          </p>
         </div>
       ) : null}
 

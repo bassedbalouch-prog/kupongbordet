@@ -185,6 +185,36 @@ export default function App() {
         setCoverage(nextCoverage)
         setLoadState('live')
 
+        // Start reading Swedish signs as soon as the open coupon is known.
+        // The card can already show form and injuries while this is still running.
+        for (const current of [euro, stryk]) {
+          if (!current.matches.length) continue
+          fetchEuroTips(current)
+            .then((payload) => {
+              if (cancelled) return
+              if (current.product === 'europatipset') euroTipsRef.current = payload
+              else strykTipsRef.current = payload
+              setDraws((prev) => {
+                const live = prev[current.product] ?? current
+                return {
+                  ...prev,
+                  [current.product]: {
+                    ...live,
+                    matches: attachEuroTips(live.matches, payload),
+                  },
+                }
+              })
+              if (current.product === product) {
+                setEuroTips(payload)
+                setEuroTipsState('ready')
+              }
+            })
+            .catch(() => {
+              if (!cancelled && current.product === product) setEuroTipsState('error')
+            })
+        }
+        setEuroTipsState('loading')
+
         // Auto-learn facit from current draws when enough results exist
         const notes: string[] = []
         for (const d of [euro, stryk]) {
@@ -258,28 +288,36 @@ export default function App() {
     if (!currentDraw?.matches.length || loadState !== 'live') return
     let cancelled = false
     setEuroTipsState('loading')
-    fetchEuroTips(currentDraw)
-      .then((payload) => {
-        if (cancelled) return
-        if (product === 'europatipset') euroTipsRef.current = payload
-        else strykTipsRef.current = payload
-        setEuroTips(payload)
-        setDraws((prev) => {
-          const current = prev[product]
-          if (!current) return prev
-          return {
-            ...prev,
-            [product]: {
-              ...current,
-              matches: attachEuroTips(current.matches, payload),
-            },
-          }
+    const run = (attempt: number) => {
+      fetchEuroTips(currentDraw)
+        .then((payload) => {
+          if (cancelled) return
+          if (product === 'europatipset') euroTipsRef.current = payload
+          else strykTipsRef.current = payload
+          setEuroTips(payload)
+          setDraws((prev) => {
+            const current = prev[product]
+            if (!current) return prev
+            return {
+              ...prev,
+              [product]: {
+                ...current,
+                matches: attachEuroTips(current.matches, payload),
+              },
+            }
+          })
+          setEuroTipsState('ready')
         })
-        setEuroTipsState('ready')
-      })
-      .catch(() => {
-        if (!cancelled) setEuroTipsState('error')
-      })
+        .catch(() => {
+          if (cancelled) return
+          if (attempt < 2) {
+            run(attempt + 1)
+            return
+          }
+          setEuroTipsState('error')
+        })
+    }
+    run(1)
     return () => {
       cancelled = true
     }
@@ -785,6 +823,8 @@ export default function App() {
             decision={decisions[i]}
             frame={frame[i] ?? decisions[i]?.frame ?? ['1', 'X', '2']}
             expanded={expanded === m.nr}
+            tipsPending={euroTipsState === 'loading' || euroTipsState === 'idle'}
+            tipsError={euroTipsState === 'error'}
             onToggle={() =>
               setExpanded((cur) => (cur === m.nr ? null : m.nr))
             }

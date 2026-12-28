@@ -19,9 +19,9 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 
 check('history window is at least 90 days', HISTORY_DAYS >= 90, String(HISTORY_DAYS))
 check('old 8-draw window is gone', !/base - 7/.test(svs), 'svs.ts still stops at base-7')
-check('BUILD stamp', /TIPS_BUILD = '20261228c-free-choice-tips'/.test(fotmob), fotmob.match(/TIPS_BUILD = '[^']+'/)?.[0])
-check('HTML cache bust', /kb-html-20261228c/.test(vite) && /kb-js-20261228c/.test(vite), 'vite caches')
-check('HTML build meta', /20261228c-free-choice-tips/.test(html), 'index.html')
+check('BUILD stamp', /TIPS_BUILD = '20261229a-tips-on-card'/.test(fotmob), fotmob.match(/TIPS_BUILD = '[^']+'/)?.[0])
+check('HTML cache bust', /kb-html-20261229a/.test(vite) && /kb-js-20261229a/.test(vite), 'vite caches')
+check('HTML build meta', /20261229a-tips-on-card/.test(html), 'index.html')
 
 const extraTime = mapSvsDraw('stryktipset', {
   drawNumber: 4965,
